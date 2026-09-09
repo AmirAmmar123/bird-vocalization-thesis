@@ -25,3 +25,6 @@ outputs/*
 
 # OS
 .DS_Store
+
+# Birdnet code
+BirdNET-Analyzer/
