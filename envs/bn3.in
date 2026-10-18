@@ -1,0 +1,2 @@
+# V3 preview. Pinned commit 0132334 (Apr 30 2026, "Replace core with birdnet library")
+birdnet-analyzer @ git+https://github.com/birdnet-team/BirdNET-Analyzer.git@013233487813959e398c770ab8770e8add78b73b
