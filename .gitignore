@@ -28,3 +28,5 @@ outputs/*
 
 # Birdnet code
 BirdNET-Analyzer/
+
+birdnet-google-service/
