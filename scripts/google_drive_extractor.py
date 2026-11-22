@@ -115,4 +115,4 @@ if __name__ == '__main__':
     
     # # Run the methods
     # extractor.export_folder_names()
-    # extractor.export_subfolder_csvs()
+    extractor.export_subfolder_csvs()
