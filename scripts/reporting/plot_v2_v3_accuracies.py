@@ -13,6 +13,8 @@ Outputs in outputs/birds_to_begin_with/test3/comparison/:
   - species_accuracies_v2_vs_v3.png: All 107 executed folders in two colors (v2 blue, v3 teal, missing red)
 """
 import os
+import sys
+from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -21,7 +23,12 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-REPO_ROOT = "/home/amir/Thesis/bird-vocalization-thesis"
+REPO_ROOT = str(Path(__file__).resolve().parent.parent.parent)
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+from src.utils.logger import setup_logger
+
+logger = setup_logger("plot_v2_v3_accuracies")
 COMP_DIR = os.path.join(REPO_ROOT, "outputs", "birds_to_begin_with", "test3", "comparison")
 SPECIES_CSV = os.path.join(COMP_DIR, "comparison_per_species.csv")
 
@@ -122,13 +129,13 @@ def main():
         "t5_w_p": w5,
         "t5_t_p": t5,
     }
-    print(
-        f"Shared vocabulary (n={st['n']}, files={st['files']}, excluded={n_excluded}: "
-        f"{n_miss_both} missing both, {n_miss_v2_only} missing v2 only, {n_miss_v3_only} missing v3 only):\n"
-        f"  Top-1: v2={st['t1_v2_mean']:.2f}% (med {st['t1_v2_med']:.1f}%) vs v3={st['t1_v3_mean']:.2f}% (med {st['t1_v3_med']:.1f}%) "
-        f"| Wilcoxon p={w1:.4g} | t-test p={t1:.4g}\n"
-        f"  Top-5: v2={st['t5_v2_mean']:.2f}% (med {st['t5_v2_med']:.1f}%) vs v3={st['t5_v3_mean']:.2f}% (med {st['t5_v3_med']:.1f}%) "
-        f"| Wilcoxon p={w5:.4g} | t-test p={t5:.4g}"
+    logger.info(
+        "Shared vocabulary (n=%d, files=%d, excluded=%d: %d missing both, %d missing v2 only, %d missing v3 only):\n"
+        "  Top-1: v2=%.2f%% (med %.1f%%) vs v3=%.2f%% (med %.1f%%) | Wilcoxon p=%.4g | t-test p=%.4g\n"
+        "  Top-5: v2=%.2f%% (med %.1f%%) vs v3=%.2f%% (med %.1f%%) | Wilcoxon p=%.4g | t-test p=%.4g",
+        st["n"], st["files"], n_excluded, n_miss_both, n_miss_v2_only, n_miss_v3_only,
+        st["t1_v2_mean"], st["t1_v2_med"], st["t1_v3_mean"], st["t1_v3_med"], w1, t1,
+        st["t5_v2_mean"], st["t5_v2_med"], st["t5_v3_mean"], st["t5_v3_med"], w5, t5,
     )
 
     plt.rcParams.update({
@@ -214,7 +221,7 @@ def main():
     fig.subplots_adjust(left=0.10, right=0.96, top=0.86, bottom=0.15)
     fig.savefig(OUT_BOX, dpi=200)
     plt.close(fig)
-    print("Saved:", OUT_BOX)
+    logger.info("Saved boxplot: %s", OUT_BOX)
 
     # ==================== FIGURE 2: ALL 107 FOLDERS (MISSING LABELS IN RED) ====================
     # Place missing-label folders grouped at the bottom, sorted by v3 accuracy
@@ -300,7 +307,7 @@ def main():
     fig.subplots_adjust(left=0.23, right=0.98, top=0.905, bottom=0.035, wspace=0.06)
     fig.savefig(OUT_ALL, dpi=180)
     plt.close(fig)
-    print("Saved:", OUT_ALL)
+    logger.info("Saved per-species plot: %s", OUT_ALL)
 
 
 if __name__ == "__main__":

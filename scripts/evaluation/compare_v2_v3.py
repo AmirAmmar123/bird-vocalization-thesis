@@ -8,10 +8,11 @@ Metrics are threshold-free and computed on the files BOTH versions processed, so
 versions are compared on identical audio. Ground truth = the species in the folder name
 (last two tokens are taken as the scientific name, e.g. common_myna_acridotheres_tristis).
 
-Run:  python scripts/compare_v2_v3.py [--test test2]      (paths come from the constants below; flags override them)
+Run:  python scripts/evaluation/compare_v2_v3.py [--test test2]      (paths come from the constants below; flags override them)
 """
 import argparse
 import os
+import sys
 from math import comb, exp, lgamma, log
 
 from pathlib import Path
@@ -20,7 +21,10 @@ import numpy as np
 import pandas as pd
 
 # ---- paths / names (the only things to edit when the layout changes) ----
-REPO_ROOT = Path(__file__).resolve().parent.parent        # this script lives in <repo>/scripts/
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent  # this script lives in <repo>/scripts/evaluation/
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from src.utils.logger import setup_logger
 EXPERIMENT = "birds_to_begin_with"
 TEST_NAME = "test1"                                       # override with --test test2
 LABELS_DIR = REPO_ROOT / "data" / "birdnet_labels"        # labels_v2.txt / labels_v3.txt
@@ -132,13 +136,15 @@ def main():
     ap.add_argument("--v3-labels", default=None, help="text file with the v3 label list (default: data/birdnet_labels/labels_v3.txt if present)")
     ap.add_argument("--aliases", default=None, help="CSV folder,scientific_name (default: data/species_aliases.csv if present)")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--debug", action="store_true", help="Enable DEBUG logging on console")
     a = ap.parse_args()
+    logger = setup_logger("compare_v2_v3", debug=a.debug)
     a.aliases = a.aliases or (str(ALIASES_FILE) if ALIASES_FILE.exists() else None)
     a.root = a.root or str(REPO_ROOT / "outputs" / EXPERIMENT / a.test)
     for attr, name in (("v2_labels", "labels_v2.txt"), ("v3_labels", "labels_v3.txt")):
         if getattr(a, attr) is None and (LABELS_DIR / name).exists():
             setattr(a, attr, str(LABELS_DIR / name))
-    print(f"root: {a.root}\nlabels: {a.v2_labels} | {a.v3_labels}")
+    logger.info("root: %s | labels: %s | %s", a.root, a.v2_labels, a.v3_labels)
     out = a.out or os.path.join(a.root, "comparison")
     os.makedirs(out, exist_ok=True)
 
@@ -152,9 +158,10 @@ def main():
         d2, d3 = (os.path.join(a.root, v, sp) for v in ("v2", "v3"))
         r2, r3 = read(os.path.join(d2, sp + ".csv")), read(os.path.join(d3, sp + ".csv"))
         if r2 is None or r3 is None:
-            print(f"[!] {sp}: missing results csv in one version, skipped")
+            logger.warning("%s: missing results csv in one version, skipped", sp)
             continue
-        print(f"{sp}: target_v2={t2} target_v3={t3}  sample v2: {r2['label'].iloc[0]!r}  sample v3: {r3['label'].iloc[0]!r}")
+        logger.debug("%s: target_v2=%s target_v3=%s | sample v2=%r | sample v3=%r",
+                     sp, t2, t3, r2["label"].iloc[0], r3["label"].iloc[0])
         f2, f3 = file_level(r2, t2), file_level(r3, t3)
         m = f2.add_suffix("_v2").join(f3.add_suffix("_v3"), how="inner")
         common_files = set(m.index)
@@ -174,8 +181,8 @@ def main():
                "seg_top1_v2": segment_top1(r2_common, t2), "seg_top1_v3": segment_top1(r3_common, t3)}
         for name, lab_path, flag, targets in (("v2", a.v2_labels, row["in_v2_labels"], t2), ("v3", a.v3_labels, row["in_v3_labels"], t3)):
             if lab_path and flag is False:
-                print(f"[!] {sp}: {targets} is not in the {name} labels (hit rates will be 0). "
-                      f"Did you mean: {suggest(lab_path, targets) or 'no candidates'}  -> add a line to {ALIASES_FILE.name}")
+                logger.warning("%s: %s is not in the %s labels (hit rates will be 0). Candidates: %s",
+                               sp, targets, name, suggest(lab_path, targets) or "none")
         for k in ("top1", "top5"):
             x2, x3 = m[f"{k}_v2"].astype(bool), m[f"{k}_v3"].astype(bool)
             b, c = int((x2 & ~x3).sum()), int((~x2 & x3).sum())
@@ -198,8 +205,8 @@ def main():
     show = ["species", "files_common", "top1_v2", "top1_v3", "top5_v2", "top5_v3", "top1_mcnemar_p", "top5_mcnemar_p",
             "seg_top1_v2", "seg_top1_v3", "skipped_v2", "skipped_v3", "md5_mismatch", "in_v2_labels", "in_v3_labels"]
     with pd.option_context("display.width", 250, "display.max_columns", None, "display.float_format", "{:.3f}".format):
-        print("\n" + res[show].to_string(index=False))
-    print(f"\nSaved to {out}")
+        logger.info("\n%s", res[show].to_string(index=False))
+    logger.info("Saved comparison outputs to %s", out)
 
 
 if __name__ == "__main__":

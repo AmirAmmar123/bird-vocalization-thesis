@@ -1,11 +1,24 @@
 import os
 import csv
+import sys
+from pathlib import Path
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
-from consts import * 
+
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from src.utils.logger import setup_logger
+
+logger = setup_logger("google_drive_extractor")
+
+KEY_FILE = '/home/amir/Thesis/birdnet-google-service/striking-coil-513015-a3-988b405b11b4.json'
+SCOPES = ['https://www.googleapis.com/auth/drive.readonly']
+FOLDER_ID = '1EAJ6ajMV5qVWMeIzrmMvLEyfhJLSyzxM'
+
 
 class DriveDatasetExtractor:
-    def __init__(self, key_file, scopes, root_folder_id, target_dir='/home/amir/Thesis/bird-vocalization-thesis/data'):
+    def __init__(self, key_file, scopes, root_folder_id, target_dir='/home/amir/Thesis/bird-vocalization-thesis/data/google_drive_shared'):
         """
         Initializes the extractor by authenticating with Google Drive and setting up paths.
         """
@@ -13,7 +26,7 @@ class DriveDatasetExtractor:
         self.target_dir = target_dir
         
         # Authenticate and build the service ONLY ONCE when the class is instantiated
-        print("Authenticating with Google Drive Service Account...")
+        logger.info("Authenticating with Google Drive Service Account...")
         creds = service_account.Credentials.from_service_account_file(key_file, scopes=scopes)
         self.service = build('drive', 'v3', credentials=creds)
         
@@ -51,7 +64,7 @@ class DriveDatasetExtractor:
         Retrieves folder names and writes them to species_labels.txt.
         """
         output_file = os.path.join(self.target_dir, 'species_labels.txt')
-        print("Querying Google Drive for species subfolders...")
+        logger.info("Querying Google Drive for species subfolders...")
         
         folders = self._get_species_folders()
         
@@ -59,16 +72,15 @@ class DriveDatasetExtractor:
             for folder in folders:
                 f.write(f"{folder['name']}\n")
 
-        print(f"Success! {len(folders)} folder names printed to:")
-        print(output_file)
+        logger.info("Saved %d folder names to %s", len(folders), output_file)
 
     def export_subfolder_csvs(self):
         """
         Iterates through all species subfolders and generates a CSV of audio files for each.
         """
-        print("Fetching species subfolders for CSV generation...")
+        logger.info("Fetching species subfolders for CSV generation...")
         folders = self._get_species_folders()
-        print(f"Found {len(folders)} species folders. Generating CSVs...\n")
+        logger.info("Found %d species folders. Generating CSVs...", len(folders))
 
         for folder in folders:
             species_name = folder['name']
@@ -100,9 +112,9 @@ class DriveDatasetExtractor:
                 for audio in audio_files:
                     writer.writerow([audio.get('name'), audio.get('id'), audio.get('mimeType')])
                     
-            print(f"Created {safe_species_name}.csv with {len(audio_files)} files.")
+            logger.debug("Created %s.csv with %d files.", safe_species_name, len(audio_files))
 
-        print(f"\nSuccess! All CSV files have been saved to {self.target_dir}")
+        logger.info("All %d CSV files saved to %s", len(folders), self.target_dir)
 
 if __name__ == '__main__':
     # Initialize the class using variables imported from consts.py

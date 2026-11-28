@@ -7,8 +7,10 @@
 import csv
 import html
 import os
+import sys
 import zipfile
 from datetime import date
+from pathlib import Path
 from xml.sax.saxutils import escape as xml_escape
 
 import matplotlib
@@ -19,7 +21,12 @@ from matplotlib.backends.backend_pdf import PdfPages
 import numpy as np
 import pandas as pd
 
-REPO_ROOT = "/home/amir/Thesis/bird-vocalization-thesis"
+REPO_ROOT = str(Path(__file__).resolve().parent.parent.parent)
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+from src.utils.logger import setup_logger
+
+logger = setup_logger("build_supervisor_package")
 COMP_DIR = os.path.join(REPO_ROOT, "outputs", "birds_to_begin_with", "test3", "comparison")
 SPECIES_CSV = os.path.join(COMP_DIR, "comparison_per_species.csv")
 ALIASES_CSV = os.path.join(REPO_ROOT, "data", "species_aliases.csv")
@@ -870,11 +877,11 @@ def main():
         ("Taxonomy Aliases", alias_rows, [48, 28, 34], 1),
         ("Data Dictionary", legend_rows, [26, 95], 1),
     ])
-    print("Saved Excel workbook:", OUT_XLSX)
+    logger.info("Saved Excel workbook: %s", OUT_XLSX)
 
     # ---------- 2. Build PDF Report ----------
     build_pdf(OUT_PDF, sp, both, clean, summaries, SCRATCH_DIR)
-    print("Saved PDF report:", OUT_PDF)
+    logger.info("Saved PDF report: %s", OUT_PDF)
 
     # ---------- 3. Build HTML Email Body ----------
     swing_pool = both[~both["species"].isin({
@@ -887,13 +894,16 @@ def main():
     top_losses = swing_pool.sort_values("top1_delta_v3_minus_v2", ascending=True)
     with open(OUT_EMAIL_HTML, "w", encoding="utf-8") as f:
         f.write(build_email_html(summaries, top_gains, top_losses))
-    print("Saved email HTML:", OUT_EMAIL_HTML)
+    logger.info("Saved email HTML: %s", OUT_EMAIL_HTML)
 
     for s in summaries:
-        print(f"SUMMARY {s['subset']}: folders={s['folders']} files={s['files']} "
-              f"top1={s['t1_v2']*100:.1f}%->{s['t1_v3']*100:.1f}% ({s['t1_d']*100:+.1f}pp) "
-              f"top5={s['t5_v2']*100:.1f}%->{s['t5_v3']*100:.1f}% ({s['t5_d']*100:+.1f}pp) "
-              f"sig={s['v3_sig']}/{s['v2_sig']}/{s['ns']}")
+        logger.info(
+            "SUMMARY %s: folders=%d files=%d top1=%.1f%%->%.1f%% (%+.1fpp) top5=%.1f%%->%.1f%% (%+.1fpp) sig=%d/%d/%d",
+            s["subset"], s["folders"], s["files"],
+            s["t1_v2"]*100, s["t1_v3"]*100, s["t1_d"]*100,
+            s["t5_v2"]*100, s["t5_v3"]*100, s["t5_d"]*100,
+            s["v3_sig"], s["v2_sig"], s["ns"],
+        )
 
 
 if __name__ == "__main__":

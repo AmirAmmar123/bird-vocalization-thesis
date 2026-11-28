@@ -2,9 +2,9 @@
 """Run BirdNET v2 (bn24) and v3 (bn3) over a test set, downloading each Drive audio batch ONCE.
 
 Run with the bn3 environment (so BirdNET v3 stays loaded in memory while v2 runs via bn24):
-    /home/amir/envs/bn3/bin/python scripts/run_birdnet_both.py --test test3
+    /home/amir/envs/bn3/bin/python scripts/inference/run_birdnet_both.py --test test3
 
-Produces the exact same directory layout as scripts/birds_to_begin_with.ipynb:
+Produces the exact same directory layout as scripts/inference/birds_to_begin_with.ipynb:
     outputs/<experiment>/<test>/{v2,v3}/<species>/{<species>.csv, _manifest.csv, _skipped.csv}
     outputs/<experiment>/<test>/{v2,v3}/run_info_<timestamp>.json
 """
@@ -25,6 +25,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from importlib import metadata
+from pathlib import Path
 
 import google_auth_httplib2
 import httplib2
@@ -33,8 +34,13 @@ from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from src.utils.logger import get_logger, setup_logger
+
 # ================= DEFAULTS =================
-ROOT = os.environ.get("THESIS_ROOT", "/home/amir/Thesis/bird-vocalization-thesis")
+ROOT = os.environ.get("THESIS_ROOT", str(REPO_ROOT))
 KEY_FILE = os.environ.get(
     "GDRIVE_KEY_FILE",
     "/home/amir/Thesis/birdnet-google-service/striking-coil-513015-a3-988b405b11b4.json",
@@ -51,16 +57,11 @@ TRACKED_PKGS = ("birdnet_analyzer", "birdnet", "tensorflow", "onnxruntime", "num
 # ============================================
 
 _thread_local = threading.local()
-_log_fh = None
+logger = get_logger("run_birdnet_both")
 
 
-def log(msg):
-    ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    line = f"[{ts}] {msg}"
-    print(line, flush=True)
-    if _log_fh is not None:
-        _log_fh.write(line + "\n")
-        _log_fh.flush()
+def log(msg, level="info"):
+    getattr(logger, level)(msg)
 
 
 def get_drive_service(creds):
@@ -406,7 +407,7 @@ def process_species(
                 shutil.rmtree(temp_species_dir, ignore_errors=True)
 
     if download_failed:
-        log(f"    [!] {len(download_failed)} download(s) failed for {species_name}: {download_failed[:3]}")
+        logger.warning("%d download(s) failed for %s: %s", len(download_failed), species_name, download_failed[:3])
     return {"listed": len(rows), "todo": len(todo), "download_failed": len(download_failed), **stats}
 
 
@@ -422,7 +423,8 @@ def main():
     ap.add_argument("--v3-batch-size", type=int, default=16)
     ap.add_argument("--bn24-python", default="/home/amir/envs/bn24/bin/python")
     ap.add_argument("--limit-species", type=int, default=None, help="only process first N species (for testing)")
-    ap.add_argument("--log-file", default=None, help="log file path (default: <out_base>/run.log)")
+    ap.add_argument("--log-file", default=None, help="per-run log file path (default: <out_base>/run.log)")
+    ap.add_argument("--debug", action="store_true", help="enable DEBUG logging on console")
     args = ap.parse_args()
 
     versions = ["v2", "v3"] if args.versions == "both" else [args.versions]
@@ -432,9 +434,9 @@ def main():
     temp_root = os.path.join(ROOT, "data", "temp_audio_staging", args.test)
     os.makedirs(out_base, exist_ok=True)
 
-    global _log_fh
+    global logger
     log_path = args.log_file or os.path.join(out_base, "run.log")
-    _log_fh = open(log_path, "a", encoding="utf-8")
+    logger = setup_logger("run_birdnet_both", run_log_file=log_path, debug=args.debug)
 
     log(f"Starting BirdNET pipeline | test={args.test} | versions={versions} | chunk={args.chunk_size}")
 
