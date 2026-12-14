@@ -48,10 +48,12 @@ def _sq_euclidean(q: np.ndarray, x: np.ndarray) -> np.ndarray:
 
 
 def _euclidean(q: np.ndarray, x: np.ndarray) -> np.ndarray:
-    # Exact elementwise diff for small M (avoids catastrophic cancellation near 0); BLAS for large M
+    # Exact per-query diff for small M (avoids catastrophic cancellation AND avoids 3-D broadcast OOM); BLAS for large M
     if q.shape[0] <= 8:
-        diff = x[None, :, :] - q[:, None, :]
-        return np.linalg.norm(diff, axis=-1)
+        out = np.empty((q.shape[0], x.shape[0]), dtype=np.result_type(q.dtype, x.dtype, np.float32))
+        for i in range(q.shape[0]):
+            out[i] = np.linalg.norm(x - q[i], axis=1)
+        return out
     return np.sqrt(_sq_euclidean(q, x))
 
 

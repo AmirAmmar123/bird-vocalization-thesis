@@ -24,7 +24,7 @@ import pandas as pd
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent  # this script lives in <repo>/scripts/evaluation/
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-from src.utils.logger import setup_logger
+from src.utils.logger import is_debug_mode, resolve_output_dir, setup_logger
 EXPERIMENT = "birds_to_begin_with"
 TEST_NAME = "test1"                                       # override with --test test2
 LABELS_DIR = REPO_ROOT / "data" / "birdnet_labels"        # labels_v2.txt / labels_v3.txt
@@ -138,14 +138,21 @@ def main():
     ap.add_argument("--out", default=None)
     ap.add_argument("--debug", action="store_true", help="Enable DEBUG logging on console")
     a = ap.parse_args()
-    logger = setup_logger("compare_v2_v3", debug=a.debug)
+    debug_active = is_debug_mode(a.debug)
+    logger = setup_logger("compare_v2_v3", debug=debug_active)
     a.aliases = a.aliases or (str(ALIASES_FILE) if ALIASES_FILE.exists() else None)
     a.root = a.root or str(REPO_ROOT / "outputs" / EXPERIMENT / a.test)
     for attr, name in (("v2_labels", "labels_v2.txt"), ("v3_labels", "labels_v3.txt")):
         if getattr(a, attr) is None and (LABELS_DIR / name).exists():
             setattr(a, attr, str(LABELS_DIR / name))
     logger.info("root: %s | labels: %s | %s", a.root, a.v2_labels, a.v3_labels)
-    out = a.out or os.path.join(a.root, "comparison")
+    if a.out:
+        out = a.out
+    elif debug_active:
+        out = str(resolve_output_dir(Path(EXPERIMENT) / a.test / "comparison", debug=True))
+        logger.info("[DEBUG MODE ACTIVE] Routing comparison outputs to: %s", out)
+    else:
+        out = os.path.join(a.root, "comparison")
     os.makedirs(out, exist_ok=True)
 
     species = sorted(set(os.listdir(os.path.join(a.root, "v2"))) & set(os.listdir(os.path.join(a.root, "v3"))))

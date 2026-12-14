@@ -1,0 +1,247 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1.9cm]{geometry}
+\usepackage[table]{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{tcolorbox}
+\usepackage{enumitem}
+\usepackage{polyglossia}
+\setdefaultlanguage{hebrew}
+\setotherlanguage{english}
+\newfontfamily\hebrewfont[Script=Hebrew,Ligatures=TeX]{Arimo}
+\newfontfamily\hebrewfontsf[Script=Hebrew,Ligatures=TeX]{Arimo}
+\newfontfamily\englishfont[Ligatures=TeX]{Arimo}
+\newfontfamily\hebrewfonttt[Script=Hebrew]{Cousine}
+\newfontfamily\englishfonttt{Cousine}
+
+% Strict BiDi isolation macros:
+% \en{...}  -> unbreakable LTR island (prevents mid-token RTL line-wrap & trailing bracket flip)
+% \enl{...} -> breakable LTR span terminated with LRM so trailing parens/digits stay LTR
+% \m{...}   -> unbreakable inline math island (never splits an inline equation across RTL lines)
+\newcommand{\LRM}{\char"200E}
+\newcommand{\en}[1]{\mbox{\textenglish{#1\LRM}}}
+\newcommand{\enl}[1]{\textenglish{#1\LRM}}
+\newcommand{\m}[1]{\mbox{$#1$}}
+
+\definecolor{HaifaBlue}{HTML}{1E4E79}
+\definecolor{HaifaLine}{HTML}{4A7EBB}
+\definecolor{TableHead}{HTML}{DCE6F1}
+\definecolor{RowGreen}{HTML}{ECFDF5}
+\definecolor{RowGray}{HTML}{F8FAFC}
+\definecolor{CalloutBg}{HTML}{FFF8E7}
+\definecolor{CalloutBorder}{HTML}{D99B26}
+\definecolor{InfoBg}{HTML}{EFF6FF}
+\definecolor{InfoBorder}{HTML}{2563EB}
+\definecolor{MutedGray}{HTML}{595959}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\sloppy
+\setlist[itemize]{leftmargin=*, itemsep=3pt, topsep=3pt}
+\setlist[enumerate]{leftmargin=*, itemsep=3pt, topsep=3pt}
+
+\newcommand{\sectiontitle}[1]{%
+  \vspace{7pt}
+  {\large\bfseries\color{HaifaBlue} #1}\par
+  \vspace{2pt}
+  {\color{HaifaLine}\hrule height 0.9pt}
+  \vspace{4pt}
+}
+
+\newcommand{\subsectiontitle}[1]{%
+  \vspace{4pt}
+  {\normalsize\bfseries\color{HaifaBlue} #1}\par
+  \vspace{1pt}
+}
+
+\begin{document}
+
+\begin{flushright}
+{\small\color{MutedGray} אוניברסיטת חיפה \,|\, החוג למדעי המחשב \,|\, אסטרטגיית מחקר תזה (\en{Working Strategy — M.Sc.})}\\[3pt]
+{\LARGE\bfseries\color{HaifaBlue} מדריך ודוח מחקרי מעמיק: אלגוריתם ה־\en{Linear SVM}, מתודולוגיית ה־\en{PR-AUC} ותוצאות שלב ב' על 96 מינים}
+\end{flushright}
+
+\vspace{2pt}
+\renewcommand{\arraystretch}{1.30}
+\begin{tabularx}{\textwidth}{|p{3.5cm}|X|}
+\hline
+\cellcolor{TableHead}\textbf{תאריך הפקה:} & 14 בדצמבר 2026 \\
+\hline
+\cellcolor{TableHead}\textbf{מנחה המחקר:} & פרופ' יזהר לבנר \\
+\hline
+\cellcolor{TableHead}\textbf{סטודנט:} & עמיר עמאר \\
+\hline
+\cellcolor{TableHead}\textbf{נושא המסמך:} & הבנה מתמטית וגיאומטרית של \en{Linear SVM + OOF Platt}, פירוק המדד \en{PR-AUC} (\en{Average Precision}) ובנצ'מרק 96 המינים \\
+\hline
+\end{tabularx}
+
+\sectiontitle{1. תקציר מנהלים ותמונת־על על כלל 96 המינים (\en{576} מודלים ראש־בראש)}
+בשלב זה השלמנו את המעבר מחיפוש דמיון גיאומטרי מבוסס קריאות ייחוס בודדות ב\textbf{שלב א'} (\enl{Multi-Query Euclidean \& Cosine Sigmoid}) לסיווג דיסקרימינטיבי מפוקח ב\textbf{שלב ב'} (\enl{Supervised Linear SVM}), הכולל נרמול \m{\ell_2}, כוונון הפרמטר \m{C} בולידציה צולבת מקובצת־הקלטות (\en{Recording-Group CV}), וכיול הסתברויות \en{Platt} מחוץ־לקפל (\en{Out-of-Fold}), בהתאם למתודולוגיה של \enl{Allen-Ankins et al.\ (2025, Case Study 3, Fig.\ 6B--C)}. כלל \en{192} מודלי ה־\en{SVM} נבחנו על \textbf{אותם מקטעי בדיקה (\en{30\% Test}) בדיוק} של שלב א'.
+
+\vspace{2pt}
+\begin{center}
+\resizebox{\textwidth}{!}{%
+\renewcommand{\arraystretch}{1.24}
+\begin{tabular}{|r|c|c|c|c|c|c|}
+\hline
+\rowcolor{TableHead}
+\textbf{שלב ופרוטוקול} & \textbf{גרסת מודל} & \textbf{מימד} & \textbf{ממוצע \en{PR-AUC}} & \textbf{חציון \en{PR-AUC}} & \textbf{חציון \en{F1@p80}} & \textbf{קריסות (\en{F1=0})} \\
+\hline
+שלב א': \en{Euclidean Sigmoid} & \en{v2.4} & \en{1,024} & \en{0.5874} & \en{0.6233} & \en{0.4328} & \en{13 / 96} \\
+\hline
+שלב א': \en{Euclidean Sigmoid} & \en{v3.0} & \en{1,280} & \en{0.6400} & \en{0.6898} & \en{0.4400} & \en{16 / 96} \\
+\hline
+שלב א': \en{Cosine Sigmoid} & \en{v2.4} & \en{1,024} & \en{0.6823} & \en{0.7548} & \en{0.5820} & \en{4 / 96} \\
+\hline
+שלב א': \en{Cosine Sigmoid} & \en{v3.0} & \en{1,280} & \en{0.7830} & \en{0.8243} & \en{0.7312} & \en{2 / 96} \\
+\hline
+\rowcolor{RowGreen}
+\textbf{שלב ב': \en{Linear SVM (L2 + Platt)}} & \textbf{\en{v2.4}} & \textbf{\en{1,024}} & \textbf{\en{0.9201}} & \textbf{\en{0.9494}} & \textbf{\en{0.8921}} & \textbf{\en{1 / 96}} \\
+\hline
+\rowcolor{RowGreen}
+\textbf{שלב ב': \en{Linear SVM (L2 + Platt)}} & \textbf{\en{v3.0}} & \textbf{\en{1,280}} & \textbf{\en{0.9245}} & \textbf{\en{0.9576}} & \textbf{\en{0.8894}} & \textbf{\en{1 / 96}} \\
+\hline
+\end{tabular}%
+}
+\end{center}
+
+\begin{tcolorbox}[colback=InfoBg, colframe=InfoBorder, boxrule=0.8pt, arc=2pt, top=5pt, bottom=5pt]
+\textbf{\color{HaifaBlue} ממצא מרכזי:} מסווג ה־\en{Linear SVM} מנצח את \en{Multi-Query Cosine Sigmoid} ב־\textbf{\en{95/96} מינים בגרסה \en{v2.4}} (זינוק ממוצע של \textbf{\en{+23.8\%}} במדד \en{PR-AUC}) וב־\textbf{\en{94/96} מינים בגרסה \en{v3.0}} (זינוק ממוצע של \textbf{\en{+14.2\%}}). ללא מקרה הקצה של הקורמורן הגמדי (הקלטת אימון בודדת), ממוצע ה־\en{PR-AUC} על 95 המינים עומד על \textbf{\en{0.930}} בגרסה \en{v2.4} ו־\textbf{\en{0.934}} בגרסה \en{v3.0}.
+\end{tcolorbox}
+
+\newpage
+\begin{center}
+\includegraphics[width=0.98\textwidth]{figures/svm_vs_sigmoid_96species_summary.png}
+\end{center}
+\subsectiontitle{קריאת ארבעת הפאנלים בגרף בנצ'מרק 96 המינים:}
+\begin{itemize}
+    \item \textbf{פאנל \en{A} (השוואה ראש־בראש לכל מין):} כמעט כל הנקודות הכחולות (\en{v2.4}) והמשולשים הירוקים (\en{v3.0}) שוכנים גבוה מעל אלכסון השוויון (\m{y = x}). מינים שבשלב א' השיגו \en{PR-AUC} נמוך (\en{0.20–0.50}) מזנקים בשלב ב' לאזור \en{0.85–0.99}.
+    \item \textbf{פאנל \en{B} (התפתחות הביצועים והתכווצות ה־\en{IQR}):} מציג הן את קפיצת המדרגה של הממוצע והחציון והן את התכווצות הפיזור הבין־רבעוני — רובם המוחלט של 96 המינים מתכנסים לחלון יציב מעל \en{0.90}.
+    \item \textbf{פאנל \en{C} (עמידות הסף המכויל \en{p* = 0.80}):} בעוד שבמרחק אוקלידי \en{13–16} מינים קרסו ל־\en{F1 = 0} בשל החסם הפיזיקלי \m{d \ge 0}, במסווג ה־\en{Linear SVM} חציון ה־\en{F1} מגיע ל־\textbf{\en{0.892}} ללא כיול ידני בסט הבדיקה.
+    \item \textbf{פאנל \en{D} (\en{12} המינים בעלי הזינוק הגדול ביותר):} מינים מורכבים אקוסטית כגון טוחן (\en{+0.68}), חרגולן זמירי (\en{+0.63}), פרפור עקוד (\en{+0.58}), נחליאלי לימוני (\en{+0.57}) וסיס גליל (\en{+0.55}) מרוויחים את הקפיצה הדרמטית ביותר מסינון צירי הרעש.
+\end{itemize}
+
+\newpage
+\sectiontitle{2. צלילה מתמטית וגיאומטרית: מה עומד מאחורי ה־\en{Linear SVM} שמומש אצלנו?}
+
+\begin{center}
+\includegraphics[width=0.98\textwidth]{figures/svm_geometry_and_prauc_concept.png}
+\end{center}
+
+\subsectiontitle{2.1 סינון צירי רעש לעומת "חרוט דמיון עיוור"}
+וקטור הייצוג \m{\mathbf{x} \in \mathbb{R}^{D}} של \en{BirdNET} מקודד הן את חתימת הציפור והן תכונות רקע (רוח, מים, מרחק מהמיקרופון ומינים שכנים). בעוד שדמיון קוסינוס \m{\tilde{\mathbf{x}}^\top \tilde{\mathbf{q}}} מעניק משקל זהה לכל \en{1,280} הצירים, מסווג ה־\en{Linear SVM} (לאחר הטלה לספירת היחידה \m{\tilde{\mathbf{x}} = \mathbf{x}/\|\mathbf{x}\|_2}) לומד \textbf{מישור־על מפריד}:
+\[
+f(\mathbf{x}) = \mathbf{w}^\top \tilde{\mathbf{x}} + b = \sum_{j=1}^{D} w_j \tilde{x}_j + b
+\]
+וקטור המשקולות \m{\mathbf{w}} מגביר (\m{w_j > 0}) צירים ייחודיים למין המטרה, מאפס (\m{w_j \approx 0}) צירי רעש סביבתי שמופיעים בשתי המחלקות, ומעניש (\m{w_j < 0}) צירים של \textbf{מינים מבלבלים} (\en{Hard Negatives}).
+
+\subsectiontitle{2.2 גיאומטריית השוליים (\en{Maximum Margin}) ופונקציית ה־\en{Squared-Hinge}}
+כפי שמומחש ב\textbf{פאנל \en{A}} למעלה, המרחק האוקלידי המסומן של נקודה \m{\tilde{\mathbf{x}}_i} ממישור ההחלטה \m{\mathbf{w}^\top \tilde{\mathbf{x}} + b = 0} הוא \m{f(\mathbf{x}_i)/\|\mathbf{w}\|_2}. תחת הנרמול הקנוני של גבולות השוליים ב־\m{\pm 1}, רוחב "הכביש הנקי" בין המחלקות הוא:
+\[
+\mathrm{Margin\ Width} = \frac{(+1) - (-1)}{\|\mathbf{w}\|_2} = \frac{2}{\|\mathbf{w}\|_2}
+\]
+הגדלת רוחב הכביש שקולה למזעור \m{\frac{1}{2}\|\mathbf{w}\|_2^2} (עקרון תער אוקאם למניעת התאמת־יתר). עבור נתוני טבע רועשים עם תיוגים \m{\tilde{y}_i \in \{-1, +1\}}, המימוש שלנו בקובץ \en{src/models/linear\_svm.py} באמצעות \en{LinearSVC (dual=False)} ממזער את פונקציית ה־\textbf{\en{L2-Regularized Squared-Hinge}} במישור הפרימאלי (\m{D + 1 = 1{,}281} נעלמים בלבד במקום \m{N \approx 35{,}000} משתנים דואליים):
+\[
+\min_{\mathbf{w}, b} \; J(\mathbf{w}, b) = \frac{1}{2}\|\mathbf{w}\|_2^2 + C \sum_{i=1}^{N} \max\bigl(0,\, 1 - \tilde{y}_i(\mathbf{w}^\top \tilde{\mathbf{x}}_i + b)\bigr)^2
+\]
+בניגוד ל־\en{Hinge} לינארי רגיל (שאינו גזיר בנקודה \m{1}), הפסד ה־\en{Squared-Hinge} הוא \textbf{גזיר ברציפות (\m{C^1}) וקמור בחוזקה} (\en{Strongly Convex}), ולכן קיים לו מינימום גלובלי יחיד ומוחלט. יתרה מכך, השוואת הגרדיאנט לאפס (\m{\nabla_{\mathbf{w}} J = \mathbf{0}}) מגלה תכונה מדהימה:
+\[
+\mathbf{w}^* = \sum_{i \in \mathcal{A}} \alpha_i \, \tilde{y}_i \, \tilde{\mathbf{x}}_i, \qquad \alpha_i = 2C\bigl(1 - \tilde{y}_i f(\mathbf{x}_i)\bigr) > 0 \quad \forall i \in \mathcal{A} = \{i : \tilde{y}_i f(\mathbf{x}_i) < 1\}
+\]
+כלומר: מעל \en{34,300} מקטעי רקע קלים שמקיימים \m{f(\mathbf{x}_i) \le -1} מקבלים משקל \m{\boldsymbol{\alpha_i = 0}} \textbf{מוחלט}! המישור \m{\mathbf{w}^*} נקבע \textbf{אך ורק על־ידי כמה מאות וקטורי התמך הקשים שבתוך רצועת השוליים}, ולכן אי־האיזון הקיצוני (\en{1:140}) אינו מציף את המודל.
+
+\newpage
+\subsectiontitle{2.3 בחירת \m{C^*} וכיול הסתברויות \en{Platt} מחוץ־לקפל (\en{5-Fold Recording-Grouped OOF + BFGS})}
+\begin{enumerate}
+    \item בתוך \en{70\%} נתוני האימון בלבד בונים חלוקת \textbf{\enl{Stratified Recording-Group 5-Fold CV}} לפי המזהה \en{species::recording\_id} כך שאף הקלטת מקור לא מתפצלת בין אימון הקפל לוולידציה שלו.
+    \item סורקים את הרשת \m{C \in \{0.01, 0.1, 1.0, 10.0\}}, אוספים ציוני מרווח מחוץ־לקפל \m{f_{\mathrm{oof}}(\mathbf{x}_i)}, ובוחרים את הערך \m{C^*} שממקסם את \en{OOF PR-AUC}.
+    \item על ציוני \m{f_{\mathrm{oof}}} מאמנים באמצעות אופטימיזציית \textbf{\en{BFGS}} סיגמואיד \en{Platt (1999)} עם החלקת מטרות בייסיאנית המונעת התבדרות \m{\beta_1 \to \infty}, וגוזרים סף אנליטי סגור שתמיד בר־השגה (\en{100\% Reachable}):
+    \[
+    t_+ = \frac{N_+ + 1}{N_+ + 2}, \quad t_- = \frac{1}{N_- + 2}, \qquad P(y=1 \mid \mathbf{x}) = \frac{1}{1 + \exp\bigl(-(\beta_0 + \beta_1 f(\mathbf{x}))\bigr)} \;\Longrightarrow\; f^* = \frac{\ln\bigl(\frac{p^*}{1 - p^*}\bigr) - \beta_0}{\beta_1}
+    \]
+    \item לבסוף מאמנים מישור־על סופי יחיד \m{(\mathbf{w}_{\mathrm{final}}, b_{\mathrm{final}})} תחת \m{C^*} על \en{100\%} מסט האימון.
+\end{enumerate}
+
+\sectiontitle{3. מה זה \en{PR-AUC} (\en{Average Precision}) לעומק — ואיך בדיוק מחשבים אותו?}
+
+\subsectiontitle{3.1 מדוע מדד ה־\en{ROC-AUC} מטעה במאגר שלנו (\en{1:140})?}
+בסט הבדיקה של הבולבול יש \m{N_+ = 106} מקטעים חיוביים ו־\m{N_- = 14{,}968} מקטעים שליליים. נניח שמסווג מזהה \en{90} בולבולים (\en{TP = 90}, כלומר \en{Recall = 84.9\%}), אך מייצר \textbf{\en{300} התראות שווא} (\en{FP = 300}):
+\begin{itemize}
+    \item \textbf{מה מציג מדד ה־\en{ROC}?} שיעור התראות השווא הוא \m{\mathrm{FPR} = \frac{300}{14{,}968} = 2.0\%} בלבד, ולכן מתקבל \m{\mathrm{ROC\text{-}AUC} \approx 0.99} — אשליה מסוכנת של מודל כמעט מושלם!
+    \item \textbf{מה מציג מדד ה־\en{PR-AUC} (ומה חווה החוקר בשטח)?} הדיוק הוא \m{\mathrm{Precision} = \frac{90}{90 + 300} = \mathbf{23.1\%}} בלבד (מעל 3 מכל 4 התראות הן שגויות!). במכנה של \en{Precision} \textbf{אין כלל \en{TN}}, ולכן המדד אינו "נסלח" על־ידי אלפי מקטעי שקט קלים.
+\end{itemize}
+
+\subsectiontitle{3.2 החישוב המדויק בקוד שלנו (\en{compute\_pr\_curve\_and\_ap}) ודוגמה פתורה ביד}
+בפונקציה \en{compute\_pr\_curve\_and\_ap} אנו ממיינים את כל מקטעי הבדיקה מהציון הגבוה לנמוך, מאחדים ציוני תיקו, מחשבים וקטורית את \m{\mathrm{TP}_k, \mathrm{FP}_k} לכל מיקום \m{k}, ומבצעים \textbf{אינטגרציית מדרגות ימנית מדויקת} (ללא טרפז לינארי שמנפח שטח בצורה מוטה; \en{Davis \& Goadrich, ICML 2006}):
+\[
+\mathrm{PR\text{-}AUC} \equiv \mathrm{AP} = \sum_{k=1}^{M} (R_k - R_{k-1}) \cdot P_k
+\]
+ב\textbf{פאנל \en{B}} של הדיאגרמה מודגם חישוב ידני מלא עבור \m{N = 100} קליפים (\m{N_+ = 4} חיוביים, קו בסיס אקראי \m{4/100 = 0.040}), שבהם 8 הציונים הגבוהים ביותר מדורגים בסדר \en{[1, 1, 0, 1, 0, 0, 0, 1]}:
+
+\vspace{2pt}
+\begin{center}
+\resizebox{\textwidth}{!}{%
+\renewcommand{\arraystretch}{1.28}
+\begin{tabular}{|r|c|c|c|c|r|}
+\hline
+\rowcolor{TableHead}
+\textbf{אירוע בדירוג} & \textbf{מיקום ותיוג} & \textbf{כיסוי (\en{Recall})} & \textbf{דיוק (\en{Precision})} & \textbf{תרומת מלבן \m{\Delta R \cdot P_k}} & \textbf{משמעות גיאומטרית} \\
+\hline
+\rowcolor{RowGreen}
+\textbf{פגיעה \#1} & \en{k = 1, y = 1} & \m{R_1 = 0.25} & \m{P_1 = 1/1 = 1.00} & \m{0.25 \times 1.00 = \mathbf{0.2500}} & מלבן ראשון בגובה \en{1.00} \\
+\hline
+\rowcolor{RowGreen}
+\textbf{פגיעה \#2} & \en{k = 2, y = 1} & \m{R_2 = 0.50} & \m{P_2 = 2/2 = 1.00} & \m{0.25 \times 1.00 = \mathbf{0.2500}} & מלבן שני בגובה \en{1.00} \\
+\hline
+\rowcolor{RowGray}
+טעות שווא & \en{k = 3, y = 0} & \m{R_3 = 0.50} & \m{P_3 = 2/3 \approx 0.67} & \m{0.00 \times 0.67 = \mathbf{0.0000}} & \m{\Delta R = 0} (נפילה אנכית) \\
+\hline
+\rowcolor{RowGreen}
+\textbf{פגיעה \#3} & \en{k = 4, y = 1} & \m{R_4 = 0.75} & \m{P_4 = 3/4 = 0.75} & \m{0.25 \times 0.75 = \mathbf{0.1875}} & קנס מוקדם מקטין גובה ל־\en{0.75} \\
+\hline
+\rowcolor{RowGray}
+3 טעויות שווא & \en{k = 5..7, y = 0} & \m{R_7 = 0.75} & \m{P_7 = 3/7 \approx 0.43} & \m{0.00 \times 0.43 = \mathbf{0.0000}} & \m{\Delta R = 0} (נפילה אנכית) \\
+\hline
+\rowcolor{RowGreen}
+\textbf{פגיעה \#4} & \en{k = 8, y = 1} & \m{R_8 = 1.00} & \m{P_8 = 4/8 = 0.50} & \m{0.25 \times 0.50 = \mathbf{0.1250}} & מלבן רביעי בגובה \en{0.50} \\
+\hline
+\end{tabular}%
+}
+\end{center}
+\vspace{2pt}
+סכום ארבעת המלבנים המוצללים נותן \m{\mathrm{AP} = 0.2500 + 0.2500 + 0.1875 + 0.1250 = \mathbf{0.8125}} (פי \en{20} מעל ניחוש אקראי!).
+
+\newpage
+\sectiontitle{4. ניתוח שלושת גרפי ההערכה על מין בוחן: בולבול צהוב־שת (\en{White-spectacled Bulbul})}
+בבולבול צהוב־שת, ה־\en{Linear SVM} מקפיץ את \en{Test PR-AUC} במודל \en{BirdNET v2.4} מ־\en{0.228} (אוקלידי) ו־\en{0.566} (קוסינוס) ל־\textbf{\en{0.942}}, ובמודל \en{BirdNET v3.0} ל־\textbf{\en{0.949}} (ציון \en{F1 = 0.899} בסף \m{p^* = 0.95}).
+
+\begin{center}
+\includegraphics[width=0.89\textwidth]{figures/bulbul_svm_l2_fig1.png}\\[3pt]
+{\small \textbf{גרף 1:} היסטוגרמת מרווחי \en{SVM} בסקאלת \en{symlog} (למעלה) ועקומת כיול \en{OOF Platt} מול שכיחות האמת בסט ה־\en{Test} (למטה).}
+\end{center}
+
+\begin{center}
+\includegraphics[width=0.93\textwidth]{figures/bulbul_svm_l2_fig2.png}\\[3pt]
+{\small \textbf{גרף 2:} שחזור \en{Fig.\ 6C} — עקומות \en{PR} של \en{Linear SVM} מול \en{Cosine Sigmoid} (משמאל) וסריקת ספי \en{Precision / Recall / F1} (מימין).}
+\end{center}
+
+\newpage
+\begin{center}
+\includegraphics[width=0.89\textwidth]{figures/bulbul_svm_l2_fig3.png}\\[3pt]
+{\small \textbf{גרף 3:} שחזור \en{Fig.\ 6B} — הפרדת כינורות הביטחון מול \en{200} השליליים הקשים ביותר (למעלה) ומיפוי המינים המבלבלים (למטה).}
+\end{center}
+
+\sectiontitle{5. שבע תובנות עומק וכללים מתודולוגיים שחשוב לדעת לתזה}
+\begin{enumerate}
+    \item \textbf{חוק המעבר האמפירי מהקורמורן הגמדי (הקלטה בודדת מול \en{3+} הקלטות):} המין היחיד מתוך 96 שבו ה־\en{SVM} קרס (\en{Pygmy Cormorant}, ציון \en{AP = 0.005}) נותר באימון עם \textbf{הקלטת מקור אחת בלבד} (\en{7} מקטעים), ולכן ביצע למידת קיצור־דרך (\en{Shortcut Learning}) על רעש הרקע שלה. \textbf{הכלל המתודולוגי:} כאשר יש \en{1–2} הקלטות מקור משתמשים בשיטת \en{Multi-Query Cosine Sigmoid} (או מצרפים את הקלטות הייחוס לאימון); החל מ־\en{3+} הקלטות (\en{95/96} מהמינים), מסווג ה־\en{Linear SVM} מנצח בנוק־אאוט.
+    \item \textbf{סגירת הפער בין \en{BirdNET v2.4} לבין \en{BirdNET v3.0}:} תחת \en{Linear SVM}, מודל \en{v2.4} מזנק ל־\en{0.9201} וכמעט משתווה למודל \en{v3.0} (\en{0.9245}) — הוכחה שהמידע האקוסטי כבר קיים בייצוג של \en{v2.4} וה־\en{SVM} מסנן את צירי הרעש שלו.
+    \item \textbf{התאמת \m{C} למורכבות הקולית:} מינים בעלי שירה סטריאוטיפית (כמו גדרון) בוחרים \m{C = 0.01} (שוליים רחבים), ואילו מינים בעלי רפרטואר מגוון בוחרים \m{C \in \{1, 10\}}.
+    \item \textbf{תיקון היסט בייסיאני (\en{Prior-Shift}) להקלטות השדה באגמון החולה:} במעבר משכיחות אימון (\en{1:140}) להקלטות שדה רציפות (\en{1:10,000}), מעדכנים אנליטית את החותך \m{\beta_0} של \en{Platt} בהפרש הלוג־סיכויים ללא צורך באימון מחדש (\en{Sajja et al., Sep 2026}).
+    \item \textbf{בחירת הסף \m{p^*} לפי המשימה האקולוגית:} לאיתור מינים נדירים באגמון החולה (יעד \en{Recall $\ge$ 0.90}) מומלץ לבחור בסף \m{p^* = 0.50}, ואילו לניטור אוטומטי נקי מהתראות שווא מומלץ לבחור \m{p^* \in \{0.80, 0.95\}}.
+    \item \textbf{יעילות חישובית:} פתרון ישיר של פונקציית \en{Squared-Hinge} באלגוריתם \en{L-BFGS} על מטריצות \en{BLAS} צפופות מסוג \en{float32} חוסך כ־\en{70\%} זיכרון לעומת הייצוג הדליל של \en{LIBLINEAR}, תוך זהות מספרית של 5 ספרות אחרי הנקודה.
+    \item \textbf{הצעד הבא להבסת \en{BirdNET} ב־10 המינים הרב־קוליים:} תיקון אניזוטרופיה (\en{PCA Whitening}), ריבוי אבות־טיפוס (\en{Prototypical / RBF Probing}), והיתוך ייצוגים (\en{BirdNET v3.0 $\oplus$ Perch 2.0 $\oplus$ Bird-MAE}).
+\end{enumerate}
+
+\end{document}

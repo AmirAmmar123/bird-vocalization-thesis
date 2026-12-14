@@ -16,7 +16,10 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-DEFAULT_LOG_DIR = REPO_ROOT / "outputs" / "logs"
+DEFAULT_OUTPUTS_DIR = REPO_ROOT / "outputs"
+DEBUG_OUTPUTS_DIR = DEFAULT_OUTPUTS_DIR / "debug"
+DEFAULT_LOG_DIR = DEFAULT_OUTPUTS_DIR / "logs"
+DEBUG_LOG_DIR = DEBUG_OUTPUTS_DIR / "logs"
 
 CONSOLE_FMT = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
 FILE_FMT = "%(asctime)s | %(levelname)-8s | %(name)s | %(funcName)s:%(lineno)d | %(message)s"
@@ -38,8 +41,40 @@ NOISY_LOGGERS = (
 _HOOKS_INSTALLED = False
 
 
+def is_debug_mode(cli_debug: bool = False) -> bool:
+    """Detect active debug mode via CLI `--debug`, `THESIS_DEBUG=1`, or attached debugger (`debugpy`/`pdb`)."""
+    if cli_debug:
+        return True
+    if os.environ.get("THESIS_DEBUG", "").strip().lower() in ("1", "true", "yes", "on"):
+        return True
+    if sys.gettrace() is not None:
+        return True
+    if hasattr(sys, "monitoring"):
+        try:
+            if sys.monitoring.get_tool(sys.monitoring.DEBUGGER_ID) is not None:
+                return True
+        except Exception:
+            pass
+    if "debugpy" in sys.modules or "pydevd" in sys.modules:
+        return True
+    return False
+
+
+def resolve_output_dir(
+    default_subpath: str | os.PathLike = "",
+    cli_out_dir: str | os.PathLike | None = None,
+    *,
+    debug: bool = False,
+) -> Path:
+    """Resolve output directory, routing automatically to `outputs/debug/<subpath>` in debug mode."""
+    if cli_out_dir is not None:
+        return Path(cli_out_dir)
+    base = DEBUG_OUTPUTS_DIR if is_debug_mode(debug) else DEFAULT_OUTPUTS_DIR
+    return base / default_subpath if str(default_subpath) else base
+
+
 def _resolve_console_level(debug: bool) -> int:
-    if debug:
+    if is_debug_mode(debug):
         return logging.DEBUG
     env_lvl = os.environ.get("THESIS_LOG_LEVEL", "INFO").strip().upper()
     return getattr(logging, env_lvl, logging.INFO)
@@ -83,7 +118,11 @@ def setup_logger(
     capture_exceptions: bool = True,
 ) -> logging.Logger:
     """Configure and return a named logger wired to console + global rotating logs."""
-    target_log_dir = Path(log_dir) if log_dir else DEFAULT_LOG_DIR
+    effective_debug = is_debug_mode(debug)
+    if log_dir is not None:
+        target_log_dir = Path(log_dir)
+    else:
+        target_log_dir = DEBUG_LOG_DIR if effective_debug else DEFAULT_LOG_DIR
     target_log_dir.mkdir(parents=True, exist_ok=True)
 
     for noisy in NOISY_LOGGERS:
@@ -107,7 +146,7 @@ def setup_logger(
 
     # 1. Console handler
     sh = logging.StreamHandler(sys.stdout)
-    sh.setLevel(_resolve_console_level(debug))
+    sh.setLevel(_resolve_console_level(effective_debug))
     sh.setFormatter(console_fmt)
     logger.addHandler(sh)
 
@@ -145,7 +184,14 @@ def setup_logger(
     if capture_exceptions:
         _install_exception_hooks(logger)
 
-    logger.debug("Logger initialized | pid=%d | python=%s | argv=%s", os.getpid(), sys.executable, sys.argv)
+    logger.debug(
+        "Logger initialized | debug_mode=%s | log_dir=%s | pid=%d | python=%s | argv=%s",
+        effective_debug,
+        target_log_dir,
+        os.getpid(),
+        sys.executable,
+        sys.argv,
+    )
     return logger
 
 

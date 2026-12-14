@@ -166,6 +166,7 @@ class DatasetSplitter:
         self.canonical_version = canonical_version
         self._alias_targets = _load_species_targets(self.aliases_csv)
         self._file_index = self._build_file_index(canonical_version)
+        self._corpus_cache: dict[str, tuple[np.ndarray, pd.DataFrame]] = {}
         logger.info(
             "DatasetSplitter ready | %d folders | %d unique files indexed from %s",
             self._file_index["species"].nunique(),
@@ -472,6 +473,43 @@ class DatasetSplitter:
         )
         return df
 
+    def _get_version_corpus(self, version: str) -> tuple[np.ndarray, pd.DataFrame]:
+        """Load and cache the full stacked `(X_all, meta_all)` corpus for `'v2'` or `'v3'` once in RAM."""
+        if version in self._corpus_cache:
+            return self._corpus_cache[version]
+
+        v_dir = self.emb_dir / version
+        if not v_dir.exists():
+            raise FileNotFoundError(f"Embeddings directory not found: {v_dir}")
+
+        arrays: list[np.ndarray] = []
+        frames: list[pd.DataFrame] = []
+        for sp_dir in sorted(p for p in v_dir.iterdir() if p.is_dir()):
+            sp = sp_dir.name
+            npz_p = sp_dir / "embeddings.npz"
+            meta_p = sp_dir / "metadata.csv"
+            if not npz_p.exists() or not meta_p.exists():
+                raise FileNotFoundError(f"Missing embeddings or metadata for {version}/{sp}")
+            with np.load(npz_p) as data:
+                arr = data["embeddings"].astype(np.float32, copy=False)
+            meta = pd.read_csv(meta_p)
+            meta.insert(0, "species", sp)
+            arrays.append(arr)
+            frames.append(meta)
+
+        X_all = np.concatenate(arrays, axis=0)
+        X_all.flags.writeable = False
+        meta_all = pd.concat(frames, ignore_index=True)
+        meta_all["_global_idx"] = np.arange(len(meta_all), dtype=np.int64)
+        self._corpus_cache[version] = (X_all, meta_all)
+        logger.info(
+            "Cached %s embeddings corpus in memory | shape=%s (%.1f MB)",
+            version,
+            X_all.shape,
+            X_all.nbytes / 1e6,
+        )
+        return X_all, meta_all
+
     def load_arrays(
         self,
         split_df: pd.DataFrame,
@@ -483,63 +521,33 @@ class DatasetSplitter:
         if version not in EXPECTED_DIM:
             raise ValueError(f"Unknown version {version!r}; expected 'v2' or 'v3'.")
         dim = EXPECTED_DIM[version]
-        v_dir = self.emb_dir / version
+        X_all, meta_all = self._get_version_corpus(version)
 
-        active_df = split_df[split_df["split"].isin(["query", "train", "val", "test"])].copy()
-        buckets: dict[str, list[tuple[np.ndarray, pd.DataFrame]]] = {
-            "query": [], "train": [], "val": [], "test": []
-        }
-
-        for sp, sp_sub in active_df.groupby("species", sort=True):
-            sp_dir = v_dir / sp
-            npz_p = sp_dir / "embeddings.npz"
-            meta_p = sp_dir / "metadata.csv"
-            if not npz_p.exists() or not meta_p.exists():
-                raise FileNotFoundError(f"Missing embeddings or metadata for {version}/{sp}")
-
-            with np.load(npz_p) as data:
-                arr = data["embeddings"].astype(np.float32, copy=False)
-            meta = pd.read_csv(meta_p)
-
-            merged = meta.merge(
-                sp_sub[["file", "md5", "label", "split", "query_order"]],
-                on="file",
-                how="inner",
-            )
-            if merged.empty:
-                continue
-            merged.insert(0, "species", sp)
-
-            for split_name, part_df in merged.groupby("split", sort=False):
-                if split_name == "query":
-                    part_df = part_df.sort_values(["query_order", "start_s"], kind="mergesort")
-                row_indices = part_df["row_idx"].to_numpy(dtype=np.int64)
-                buckets[split_name].append((arr[row_indices], part_df.reset_index(drop=True)))
+        active_df = split_df[split_df["split"].isin(["query", "train", "val", "test"])][
+            ["species", "file", "md5", "label", "split", "query_order"]
+        ]
+        merged_all = meta_all.merge(active_df, on=["species", "file"], how="inner")
+        meta_cols = ["species", "row_idx", "file", "recording_id", "start_s", "end_s", "md5", "label", "split"]
 
         def _pack(name: str) -> SplitPart:
-            items = buckets[name]
-            if not items:
-                empty_meta = pd.DataFrame(
-                    columns=["species", "row_idx", "file", "recording_id", "start_s", "end_s", "md5", "label", "split"]
-                )
+            part_df = merged_all[merged_all["split"] == name]
+            if part_df.empty:
                 return SplitPart(
                     X=np.empty((0, dim), dtype=np.float32),
                     y=np.empty((0,), dtype=np.int64),
-                    meta=empty_meta,
+                    meta=pd.DataFrame(columns=meta_cols),
                 )
-            X_cat = np.concatenate([x for x, _ in items], axis=0)
-            m_cat = pd.concat([m for _, m in items], ignore_index=True)
-            y_cat = m_cat["label"].to_numpy(dtype=np.int64)
-            return SplitPart(X=X_cat, y=y_cat, meta=m_cat)
+            g_idx = part_df["_global_idx"].to_numpy(dtype=np.int64)
+            m_clean = part_df[meta_cols].reset_index(drop=True)
+            y_cat = m_clean["label"].to_numpy(dtype=np.int64)
+            return SplitPart(X=X_all[g_idx], y=y_cat, meta=m_clean)
 
-        if buckets["query"]:
-            q_frames = [m for _, m in buckets["query"]]
-            q_embs = [x for x, _ in buckets["query"]]
-            q_meta = pd.concat(q_frames, ignore_index=True)
-            q_X = np.concatenate(q_embs, axis=0)
-            order = np.argsort(q_meta["query_order"].to_numpy(), kind="mergesort")
-            q_X = q_X[order]
-            q_meta = q_meta.iloc[order].reset_index(drop=True)
+        q_df = merged_all[merged_all["split"] == "query"]
+        if not q_df.empty:
+            q_df = q_df.sort_values(["query_order", "start_s"], kind="mergesort")
+            q_idx = q_df["_global_idx"].to_numpy(dtype=np.int64)
+            q_X = X_all[q_idx]
+            q_meta = q_df[meta_cols + ["query_order"]].reset_index(drop=True)
         else:
             q_X = np.empty((0, dim), dtype=np.float32)
             q_meta = pd.DataFrame(columns=["species", "row_idx", "file", "recording_id", "start_s", "end_s", "md5", "label", "split"])
@@ -569,7 +577,7 @@ class DatasetSplitter:
             test=test_part,
             class_to_idx=class_to_idx,
         )
-        logger.info("Loaded %s arrays | summary=%s", version, out.summary())
+        logger.debug("Loaded %s arrays | summary=%s", version, out.summary())
         return out
 
     @staticmethod

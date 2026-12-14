@@ -2,6 +2,7 @@
 """Unit tests for SigmoidCalibrator and ranking metrics."""
 from pathlib import Path
 import sys
+import tempfile
 
 import numpy as np
 
@@ -16,7 +17,11 @@ from src.models.sigmoid_calibrator import (
     compute_pr_curve_and_ap,
     compute_roc_auc,
 )
-from scripts.embeddings.run_sigmoid_experiment import parse_target_specs, score_candidates
+from scripts.embeddings.run_sigmoid_experiment import (
+    discover_targets_from_ref_dir,
+    parse_target_specs,
+    score_candidates,
+)
 
 
 def test_sigmoid_parameter_recovery_and_thresholds():
@@ -96,9 +101,23 @@ def test_multi_query_scoring_and_parsing():
     assert np.allclose(s_cent_2, [2.5, np.hypot(0.5, 2.0)])
 
 
+def test_discover_targets_from_ref_dir():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "empty_species").mkdir()
+        sp_a = root / "species_a"
+        sp_a.mkdir()
+        for fn in ["clip_12.wav", "clip_2.wav", "clip_3.wav", "notes.txt"]:
+            (sp_a / fn).write_bytes(b"RIFF")
+
+        found = discover_targets_from_ref_dir(root)
+        assert found == [("species_a", ["clip_2.wav", "clip_3.wav", "clip_12.wav"])]
+
+
 if __name__ == "__main__":
     test_sigmoid_parameter_recovery_and_thresholds()
     test_unreachable_threshold_detected()
     test_ranking_metrics()
     test_multi_query_scoring_and_parsing()
+    test_discover_targets_from_ref_dir()
     print("All SigmoidCalibrator & multi-query unit tests passed!")

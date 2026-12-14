@@ -18,6 +18,7 @@ Run:
     /home/amir/envs/bn24/bin/python scripts/reporting/plot_sigmoid_evaluation.py
 """
 import argparse
+import gc
 import json
 import sys
 from pathlib import Path
@@ -34,7 +35,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from src.models.sigmoid_calibrator import best_f1_sweep, compute_pr_curve_and_ap
-from src.utils.logger import setup_logger
+from src.utils.logger import is_debug_mode, resolve_output_dir, setup_logger
 
 NAVY = "#1B365D"
 COLOR_V2 = "#2B6CB0"
@@ -438,10 +439,169 @@ def plot_figure3_violin_and_confounders(sp: str, proto: str, data_by_v: dict, pl
     return out_p
 
 
+def _fmt_thr_summary(meta_info: dict, key: str, sym: str) -> str:
+    t = meta_info["thresholds"].get(key)
+    if not t or not t["reachable"] or t["cutoff"] is None:
+        return f"לא בר־השגה (`max P = {meta_info['max_prob_at_origin']:.2f}`)"
+    prec = t["test_precision"] if t["test_precision"] is not None else float("nan")
+    return (
+        f"`{sym} = {float(t['cutoff']):.3f}` | "
+        f"`P = {prec:.3f}`, `R = {t['test_recall']:.3f}`, `F1 = {t['test_f1']:.3f}` "
+        f"(`TP={t['test_tp']}`, `FP={t['test_fp']}`, `FN={t['test_fn']}`, `TN={t['test_tn']:,}`)"
+    )
+
+
+def _top_confounders_inline(df: pd.DataFrame, hib: bool, k: int = 5) -> str:
+    neg_df = df[df["y_true"] == 0].sort_values("score", ascending=not hib).head(100).copy()
+    neg_df["species_clean"] = neg_df["species"].map(pretty_species)
+    grp = neg_df.groupby("species_clean")["file"].count().sort_values(ascending=False).head(k)
+    return ", ".join(f"**{name}** (`{cnt}`)" for name, cnt in grp.items())
+
+
+def write_plots_readme(
+    sp: str,
+    proto: str,
+    data_by_v: dict,
+    plots_dir: Path,
+    p1: Path,
+    p2: Path,
+    p3: Path,
+) -> Path:
+    """Write a comprehensive Hebrew RTL/LTR visual guide (`README.md`) inside `<species>/plots/`."""
+    m2 = data_by_v["v2"]["meta"]
+    m3 = data_by_v["v3"]["meta"]
+    df2 = data_by_v["v2"]["test"]
+    df3 = data_by_v["v3"]["test"]
+
+    hib = bool(m2["higher_is_better"])
+    sym = "s*" if hib else "d*"
+    svar = "s" if hib else "d"
+    p_pretty = _pretty_proto(proto)
+    n_pos = int((df2["y_true"] == 1).sum())
+    n_neg_v2 = int((df2["y_true"] == 0).sum())
+    n_neg_v3 = int((df3["y_true"] == 0).sum())
+    refs_str = "; ".join(m2.get("reference_files", [m2.get("reference_file", "")]))
+    n_refs = int(m2.get("n_reference_files", 1))
+    agg_mode = m2.get("aggregate", "single")
+
+    if hib:
+        polarity_line = (
+            f"במדד **`{p_pretty}`** (`higher_is_better=True`), ערך **גדול יותר** (קרוב ל־`1.0`) משמעו דומה/קרוב יותר לקטע הייחוס: "
+            f"קטעי המטרה (`TP`) נמצאים **מימין**, ועקומת ה־`Sigmoid` עולה משמאל לימין ($\\beta_1 > 0$)."
+        )
+    else:
+        polarity_line = (
+            f"במדד **`{p_pretty}`** (`higher_is_better=False`), ערך **קטן יותר** (קרוב ל־`0.0`) משמעו קרוב יותר לקטע הייחוס: "
+            f"קטעי המטרה (`TP`) נמצאים **משמאל**, ועקומת ה־`Sigmoid` יורדת משמאל לימין ($\\beta_1 < 0$)."
+        )
+
+    top_conf_v2 = _top_confounders_inline(df2, hib)
+    top_conf_v3 = _top_confounders_inline(df3, hib)
+
+    t80_v3 = m3["thresholds"].get("0.8") or m3["thresholds"].get("0.80")
+    ex_cut_v3 = f"{float(t80_v3['cutoff']):.3f}" if (t80_v3 and t80_v3["reachable"] and t80_v3["cutoff"] is not None) else "N/A"
+
+    content = f"""<div dir="rtl">
+
+# מדריך קריאה והסבר מפורט לגרפים — {pretty_species(sp)}
+
+- **תיקיית מין**: `{sp}`
+- **מדד מרחק/דמיון (`Protocol`)**: `{proto}` (`{p_pretty}`)
+- **קטעי ייחוס (`N = {n_refs}`, `aggregate = {agg_mode}`)**: `{refs_str}`
+- **גודל סט הבדיקה המוחזק בצד (`30% Held-Out Test`)**: `{n_pos}` קטעי מטרה חיוביים (`y = 1`) מול `{n_neg_v2:,}` (`v2`) / `{n_neg_v3:,}` (`v3`) קטעים שליליים (`y = 0`), ללא זליגת הקלטות (`Zero Recording Leakage`).
+- **כיווניות הציר האופקי**: {polarity_line}
+
+---
+
+## טבלת סיכום תוצאות לריצה זו (`v2` מול `v3`)
+
+- **BirdNET v2.4.0 (`1,024`-D)**:
+  - פרמטרי `Sigmoid` שנלמדו מ־`70%` אימון: `beta_0 = {m2['beta_0']:.3f}`, `beta_1 = {m2['beta_1']:.3f}`
+  - איכות דירוג כללית (`30% Test`): `PR-AUC = {m2['test_pr_auc']:.3f}`, `ROC-AUC = {m2['test_roc_auc']:.3f}`, `Oracle Best-F1 = {m2['test_oracle_best_f1']:.3f}` (`@ {m2['test_oracle_best_cutoff']:.3f}`)
+  - נקודת עבודה `p* = 0.80`: {_fmt_thr_summary(m2, '0.8', sym)}
+  - נקודת עבודה `p* = 0.95`: {_fmt_thr_summary(m2, '0.95', sym)}
+- **BirdNET v3.0 ONNX (`1,280`-D)**:
+  - פרמטרי `Sigmoid` שנלמדו מ־`70%` אימון: `beta_0 = {m3['beta_0']:.3f}`, `beta_1 = {m3['beta_1']:.3f}`
+  - איכות דירוג כללית (`30% Test`): `PR-AUC = {m3['test_pr_auc']:.3f}`, `ROC-AUC = {m3['test_roc_auc']:.3f}`, `Oracle Best-F1 = {m3['test_oracle_best_f1']:.3f}` (`@ {m3['test_oracle_best_cutoff']:.3f}`)
+  - נקודת עבודה `p* = 0.80`: {_fmt_thr_summary(m3, '0.8', sym)}
+  - נקודת עבודה `p* = 0.95`: {_fmt_thr_summary(m3, '0.95', sym)}
+
+---
+
+## גרף 1: היסטוגרמת ציונים (`TP / FP / FN / TN`) וכיול `Sigmoid` (`Paper Fig. 2B`)
+
+![גרף 1 — היסטוגרמה וכיול Sigmoid](./{p1.name})
+
+### א. שורה עליונה — היסטוגרמת ציונים צבועה לפי תוויות האמת בסט הבדיקה
+- **למה הציר האנכי בסקאלת `symlog` (`linear <= 10`)**: מאחר שמספר הקטעים השליליים גדול פי יותר מ־`100` ממספר החיוביים, ציר ליניארי רגיל היה מוחק לחלוטין את עמודות המטרה. הסקאלה **ליניארית בטווח `0–10`** (כדי שאפילו שגיאת `FP` בודדת תיראה בבירור) ו**לוגריתמית מעל `10`** (כדי להציג במקביל את אלפי קטעי הרקע האפורים `TN`).
+- **משמעות הצבעים (לפי חיתוך ב־`p* = 0.80`)**:
+  - **טורקיז (`TP`)**: קטעי מטרה אמיתיים שעברו את הסף וזוהו בהצלחה.
+  - **אדום (`FP`)**: קטעים ממינים אחרים או מרעש שחצו בטעות את הסף (אזעקות שווא).
+  - **כתום (`FN`)**: קטעי מטרה אמיתיים שנשארו בצד הלא־נכון של הסף והוחמצו (לרוב סוגי קריאות משניים או הקלטות חלשות/מרוחקות).
+  - **אפור (`TN`)**: קטעי רקע ומינים אחרים שנדחו נכון.
+
+### ב. שורה תחתונה — איך נוצרים העקומה השחורה, קווי הסף והיהלומים הכתומים (`Paper Fig. 2B`)?
+1. **העקומה השחורה (`70%-Train Sigmoid`)**:
+   - מאומנת **אך ורק על `70%` סט האימון** באמצעות נראות מקסימלית (`Unregularized Logistic Regression` עם אופטימיזציית `BFGS`) לפי המשוואה:
+
+$$P(y = 1 \\mid {svar}) = \\frac{{1}}{{1 + e^{{-(\\beta_0 + \\beta_1 {svar})}}}}$$
+
+   - בציור הגרף דוגמים `400` נקודות רציפות לאורך ציר ה־`x`, מציבים בנוסחה עם ה־`beta_0` וה־`beta_1` שנלמדו באימון, ומחברים לקו שחור חלק — **מבלי להשתמש כלל בנתוני `30%` סט הבדיקה**.
+2. **קווי הסף הכחולים (`p* = 0.95`) והאדומים (`p* = 0.80`)**:
+   - הופכים מתמטית את משוואת ה־`Sigmoid` כדי למצוא באיזה ציון `{sym}` העקומה מגיעה להסתברות היעד `p*`:
+
+$${svar}^* = \\frac{{\\ln\\!\\left(\\frac{{p^*}}{{1 - p^*}}\\right) - \\beta_0}}{{\\beta_1}}$$
+
+   - לדוגמה, במודל `v3` בריצה זו (`beta_0 = {m3['beta_0']:.3f}`, `beta_1 = {m3['beta_1']:.3f}`), עבור `p* = 0.80` מתקבל סף החיתוך `{sym} = {ex_cut_v3}`.
+   - הקו האופקי המנוקד יוצא מגובה ההסתברות `y = p*` בציר השמאלי עד למפגש עם העקומה השחורה, ומשם יורד קו אנכי אל ציר הציונים בנקודה `x = {sym}`.
+3. **היהלומים הכתומים (`Empirical Test Bin P(y=1)`) — מבחן הכיול על סט הבדיקה**:
+   - היהלומים בודקים האם ההסתברות שחזתה העקומה השחורה אכן מתקיימת בפועל על נתונים חדשים מתוך `30%` סט הבדיקה:
+     1. מחלקים את אזור המעבר בציר ה־`x` ל־`8` תאי רוחב שווים (`bins`).
+     2. בכל תא אוספים את כל קטעי **סט הבדיקה** שנפלו בתוכו (מציירים יהלום רק אם נפלו בתא **לפחות `5` קטעים**, למניעת רעש מקרי).
+     3. אופקית (`x`), היהלום ממוקם באמצע התא; אנכית (`y`), גובה היהלום הוא השיעור האמפירי האמיתי של קטעי המטרה בתא (`y_true[bin].mean()`): מספר הקטעים החיוביים בתא חלקי סך כל הקטעים בתא.
+   - **כיצד מפרשים זאת**: ככל שהיהלומים הכתומים צמודים יותר לעקומה השחורה, המודל **מכויל היטב מחוץ למדגם (`Well-Calibrated`)** ואינו סובל מ־`Overfitting`.
+4. **הנקודות ב־`y = 1` וב־`y = 0`**:
+   - מייצגות את הקטעים הבודדים בסט הבדיקה (`y = 1` עבור מין המטרה, `y = 0` עבור מינים אחרים), עם הזזה אנכית אקראית זעירה (`Jitter` של `±0.025`) אך ורק כדי שנקודות חופפות לא יסתירו זו את זו.
+
+---
+
+## גרף 2: עקומת דיוק–רגישות (`Paper Fig. 6C`) וסריקת ספים (`Threshold Sweep`)
+
+![גרף 2 — עקומת Precision-Recall וסריקת ספים](./{p2.name})
+
+- **פאנל שמאלי (`Paper Fig. 6C — Precision–Recall`)**:
+  - משווה ראש־בראש את `BirdNET v2.4` (כחול, `PR-AUC = {m2['test_pr_auc']:.3f}`) מול `BirdNET v3.0` (ירוק, `PR-AUC = {m3['test_pr_auc']:.3f}`) על פני **כל ערכי הסף האפשריים** ללא תלות בכיול ספציפי.
+  - סימני ה**כוכב (`p* = 0.95`)** וה**עיגול (`p* = 0.80`)** מראים היכן נוחתים הספים שנלמדו ב־`70%` האימון על גבי עקומת הבדיקה האמיתית.
+- **פאנלים אמצעי וימני (`Threshold Sweep` עבור `v2` ו־`v3`)**:
+  - מציגים כיצד `Precision` (כחול), `Recall` (ירוק) ו־`F1` (סגול) משתנים כאשר מזיזים את ערך הסף לאורך הציר האופקי.
+  - **הקו הסגול המנוקד** מסמן את הסף שממקסם בדיעבד את ציון ה־`F1` על סט הבדיקה (`Oracle Best-F1`), ומאפשר לראות עד כמה קרובים אליו ספי ה־`Sigmoid` (`p* = 0.80` באדום מקווקו ו־`p* = 0.95` בכחול רציף).
+
+---
+
+## גרף 3: הפרדת התפלגויות (`Violin Plot`, `Paper Fig. 6A`) ומיני הציפורים המבלבלים ביותר (`Confounders`)
+
+![גרף 3 — גרפי כינור ומינים מבלבלים](./{p3.name})
+
+- **שורה עליונה — גרפי כינור (`Paper Fig. 6A`)**:
+  - במקום להציג את כל אלפי הקטעים השליליים הקלים, הכינור האדום משמאל מבודד את **`200` השליליים הקרובים/מבלבלים ביותר** בכל סט הבדיקה (`Hardest Look-Alikes`), מול כל `{n_pos}` קטעי הבדיקה של מין המטרה מימין.
+  - הציר האנכי מסודר תמיד כך ש**גבוה יותר = קרוב/דומה יותר לקטע הייחוס**. זנב תחתון בכינור של `Class 1` מייצג וריאציות קול אחרות של הציפור (קריאות קצרות/חלשות השונות מקטע הייחוס), וממחיש מדוע שאילתות מרובות (`N > 1`) או מסווג `Linear SVM` יכולים לשפר עוד יותר את ה־`Recall`.
+- **שורה תחתונה — `10` המינים השכיחים ביותר מתוך `100` השליליים הקרובים ביותר**:
+  - חושף אילו מינים (או סוגי רעש) יושבים הכי קרוב לקטע הייחוס במרחב ה־Embeddings של כל גרסת מודל, והאם מישהו מהם חצה את סף `p* = 0.80` והפך ל־`FP` (חלק אדום בעמודה) או נדחה בהצלחה כ־`Close TN` (חלק אפור בעמודה):
+    - **המבלבלים המובילים ב־`v2`**: {top_conf_v2}.
+    - **המבלבלים המובילים ב־`v3`**: {top_conf_v3}.
+
+</div>
+"""
+    readme_path = plots_dir / "README.md"
+    readme_path.write_text(content, encoding="utf-8")
+    return readme_path
+
+
 def _render_experiment_dir(
     sig_dir: Path,
     meta_json_override: str | None,
     species_filter: set[str] | None,
+    skip_existing: bool,
     logger,
 ) -> None:
     # Support pointing --sig-dir directly at either <exp_dir> or <exp_dir>/<species>
@@ -468,19 +628,29 @@ def _render_experiment_dir(
         else:
             test_csv_path = sig_dir / "predictions" / f"{key}_test.csv"
 
-        test_df = pd.read_csv(test_csv_path)
-        grouped.setdefault((sp, proto, q_tag), {})[v] = {"meta": info, "test": test_df}
+        grouped.setdefault((sp, proto, q_tag), {})[v] = {"meta": info, "test_path": test_csv_path}
 
-    for (sp, proto, q_tag), data_by_v in grouped.items():
-        if "v2" not in data_by_v or "v3" not in data_by_v:
+    for idx, ((sp, proto, q_tag), raw_by_v) in enumerate(grouped.items(), start=1):
+        if "v2" not in raw_by_v or "v3" not in raw_by_v:
             continue
         sp_plots_dir = base_exp_dir / sp / "plots"
+        if skip_existing and sp_plots_dir.is_dir() and len(list(sp_plots_dir.glob("*.png"))) >= 3 and (sp_plots_dir / "README.md").exists():
+            continue
         sp_plots_dir.mkdir(parents=True, exist_ok=True)
+        data_by_v = {
+            v: {"meta": item["meta"], "test": pd.read_csv(item["test_path"])}
+            for v, item in raw_by_v.items()
+        }
         p1 = plot_figure1_hist_and_sigmoid(sp, proto, data_by_v, sp_plots_dir)
         p2 = plot_figure2_pr_and_sweep(sp, proto, data_by_v, sp_plots_dir)
         p3 = plot_figure3_violin_and_confounders(sp, proto, data_by_v, sp_plots_dir)
-        logger.info("[%s | %s] Saved 3 evaluation plots (proto=%s, tag=%r):\n  %s\n  %s\n  %s",
-                    base_exp_dir.name, sp, proto, q_tag, p1, p2, p3)
+        readme_md = write_plots_readme(sp, proto, data_by_v, sp_plots_dir, p1, p2, p3)
+        logger.info("[%s | %s] (%d/%d) Saved 3 evaluation plots + guide",
+                    base_exp_dir.name, sp, idx, len(grouped))
+        del data_by_v
+        if idx % 15 == 0:
+            plt.close("all")
+            gc.collect()
 
 
 def main():
@@ -488,29 +658,36 @@ def main():
     ap.add_argument("--sig-dir", default=None,
                     help="Specific test directory (or <test_dir>/<species>). "
                          "If omitted, plots all sigmoid_* directories under --out-dir.")
-    ap.add_argument("--out-dir", default=str(REPO_ROOT / "outputs" / "embeddings_baseline"))
+    ap.add_argument("--out-dir", default=None,
+                    help="Base output directory (default: outputs/embeddings_baseline, "
+                         "or outputs/debug/embeddings_baseline when running in debug mode)")
     ap.add_argument("--species", nargs="+", default=None,
                     help="Optional species folder name(s) to plot selectively")
     ap.add_argument("--meta-json", default=None,
                     help="Optional specific metadata JSON filename/path (defaults to models_metadata.json)")
+    ap.add_argument("--skip-existing", action="store_true",
+                    help="Skip species folders that already have all 3 PNG plots and README.md")
     ap.add_argument("--debug", action="store_true")
     args = ap.parse_args()
 
-    logger = setup_logger("plot_sigmoid_evaluation", debug=args.debug)
+    debug_active = is_debug_mode(args.debug)
+    out_base = resolve_output_dir("embeddings_baseline", args.out_dir, debug=debug_active)
+    logger = setup_logger("plot_sigmoid_evaluation", debug=debug_active)
+    if debug_active:
+        logger.info("[DEBUG MODE ACTIVE] Using debug experiment directory: %s", args.sig_dir or out_base)
     plt.rcParams.update({"font.family": "DejaVu Sans", "axes.edgecolor": "#CCCCCC"})
 
     if args.sig_dir:
         exp_dirs = [Path(args.sig_dir)]
     else:
-        base = Path(args.out_dir)
-        exp_dirs = sorted(p for p in base.glob("sigmoid_*") if (p / "models_metadata.json").exists())
+        exp_dirs = sorted(p for p in out_base.glob("sigmoid_*") if (p / "models_metadata.json").exists())
 
     if not exp_dirs:
         raise FileNotFoundError("No Sigmoid experiment directories with models_metadata.json found to plot.")
 
     sp_filter = set(args.species) if args.species else None
     for d in exp_dirs:
-        _render_experiment_dir(d, args.meta_json, sp_filter, logger)
+        _render_experiment_dir(d, args.meta_json, sp_filter, args.skip_existing, logger)
 
 
 if __name__ == "__main__":

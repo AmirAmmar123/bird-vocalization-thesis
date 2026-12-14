@@ -22,7 +22,9 @@ Directory layout (scales cleanly to all 107 species without mixing tests or spec
 from __future__ import annotations
 
 import argparse
+import gc
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Sequence
@@ -38,7 +40,7 @@ from src.data import DatasetSplitter
 from src.metrics import Protocol
 from src.models import SigmoidCalibrator
 from src.models.sigmoid_calibrator import best_f1_sweep, compute_pr_curve_and_ap, compute_roc_auc
-from src.utils.logger import setup_logger
+from src.utils.logger import is_debug_mode, resolve_output_dir, setup_logger
 
 DEFAULT_TARGETS: list[tuple[str, list[str]]] = [
     (
@@ -97,22 +99,69 @@ def score_candidates(proto: Protocol, query_X: np.ndarray, cand_X: np.ndarray, a
 
 
 def parse_target_specs(raw_specs: Sequence[str] | None) -> list[tuple[str, list[str]]]:
-    """Parse `species=ref1.wav;ref2.wav` (or `|`-separated) into `(species, [ref1, ref2, ...])`."""
+    """Parse `--target-spec` entries into `(species, [ref1, ref2, ...])`.
+
+    Supports both `species=ref1.wav;ref2.wav` (or `|`-separated) and repeating
+    `--target-spec species=refK.wav` across multiple flags (merged in order, deduplicated).
+    """
     if not raw_specs:
         return DEFAULT_TARGETS
-    parsed: list[tuple[str, list[str]]] = []
+    merged: dict[str, list[str]] = {}
     for spec in raw_specs:
         if "=" not in spec:
             raise ValueError(
                 f"Invalid --target-spec {spec!r}; expected 'species_folder=ref1.wav' or 'species_folder=ref1.wav;ref2.wav'."
             )
         sp, refs_raw = spec.split("=", 1)
+        sp = sp.strip()
         sep = ";" if ";" in refs_raw else ("|" if "|" in refs_raw else None)
         refs = [r.strip() for r in (refs_raw.split(sep) if sep else [refs_raw]) if r.strip()]
         if not refs:
             raise ValueError(f"No reference .wav files provided in --target-spec {spec!r}.")
-        parsed.append((sp.strip(), refs))
-    return parsed
+        bucket = merged.setdefault(sp, [])
+        for r in refs:
+            if r not in bucket:
+                bucket.append(r)
+    return list(merged.items())
+
+
+def _natural_key(name: str) -> list[int | str]:
+    return [int(tok) if tok.isdigit() else tok.lower() for tok in re.split(r"(\d+)", name)]
+
+
+def discover_targets_from_ref_dir(
+    ref_dir: str | Path,
+    species_filter: Sequence[str] | None = None,
+) -> list[tuple[str, list[str]]]:
+    """Auto-discover `(species_folder, [ref1.wav, ...])` from populated folders in `data/reference_calls/`."""
+    root = Path(ref_dir)
+    if not root.is_dir():
+        raise FileNotFoundError(f"Reference calls directory not found: {root}")
+
+    if species_filter:
+        candidate_dirs = []
+        for sp in species_filter:
+            sp_path = root / sp
+            if not sp_path.is_dir():
+                raise FileNotFoundError(f"Species folder {sp!r} not found under {root}")
+            candidate_dirs.append(sp_path)
+    else:
+        candidate_dirs = sorted((p for p in root.iterdir() if p.is_dir()), key=lambda p: p.name)
+
+    discovered: list[tuple[str, list[str]]] = []
+    for sp_path in candidate_dirs:
+        wavs = sorted(
+            (f.name for f in sp_path.iterdir() if f.is_file() and f.suffix.lower() == ".wav"),
+            key=_natural_key,
+        )
+        if wavs:
+            discovered.append((sp_path.name, wavs))
+        elif species_filter:
+            raise ValueError(f"Requested species folder {sp_path.name!r} in {root} contains 0 .wav files.")
+
+    if not discovered:
+        raise ValueError(f"No populated species folders containing .wav files found in {root}.")
+    return discovered
 
 
 def build_experiment_tag(n_ref_files: int, aggregate: str) -> str:
@@ -157,7 +206,9 @@ def rebuild_experiment_aggregates(sig_dir: Path) -> pd.DataFrame:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--emb-dir", default=str(REPO_ROOT / "data" / "birdnet-embeddings"))
-    ap.add_argument("--out-dir", default=str(REPO_ROOT / "outputs" / "embeddings_baseline"))
+    ap.add_argument("--out-dir", default=None,
+                    help="Base output directory (default: outputs/embeddings_baseline, "
+                         "or outputs/debug/embeddings_baseline when running in debug mode)")
     ap.add_argument("--exp-name", default=None,
                     help="Optional custom test folder under --out-dir (default: sigmoid_<protocol>[_q<N>_<agg>])")
     ap.add_argument("--protocols", nargs="+", default=["euclidean"],
@@ -170,24 +221,51 @@ def main():
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--target-spec", action="append", default=None,
                     help="Override target(s): 'species_folder=ref1.wav;ref2.wav' (use ';' or '|' for N > 1 files)")
+    ap.add_argument("--from-ref-dir", action="store_true",
+                    help="Auto-discover all species folders in --ref-dir that contain .wav reference clips")
+    ap.add_argument("--ref-dir", default=str(REPO_ROOT / "data" / "reference_calls"),
+                    help="Root directory of per-species reference .wav folders (default: data/reference_calls)")
+    ap.add_argument("--species", nargs="+", default=None,
+                    help="Optional species folder name(s) to run selectively when using --from-ref-dir")
+    ap.add_argument("--skip-existing", action="store_true",
+                    help="Skip species whose summary.csv and models_metadata.json already match current reference_files")
     ap.add_argument("--debug", action="store_true")
     args = ap.parse_args()
 
-    out_base = Path(args.out_dir)
+    debug_active = is_debug_mode(args.debug)
+    out_base = resolve_output_dir("embeddings_baseline", args.out_dir, debug=debug_active)
     splits_root = out_base / "splits"
     splits_root.mkdir(parents=True, exist_ok=True)
-    targets = parse_target_specs(args.target_spec)
+    main_logger = setup_logger("run_sigmoid_experiment", debug=debug_active)
+    if debug_active:
+        main_logger.info("[DEBUG MODE ACTIVE] Routing experiment outputs to isolated debug dir: %s", out_base)
 
-    setup_logger("run_sigmoid_experiment", debug=args.debug)
+    if args.target_spec:
+        targets = parse_target_specs(args.target_spec)
+    elif args.from_ref_dir:
+        targets = discover_targets_from_ref_dir(args.ref_dir, species_filter=args.species)
+        main_logger.info(
+            "Discovered %d populated species folder(s) in %s: %s",
+            len(targets),
+            args.ref_dir,
+            [(sp, len(refs)) for sp, refs in targets],
+        )
+    else:
+        targets = DEFAULT_TARGETS
     splitter = DatasetSplitter(emb_dir=args.emb_dir)
 
-    # Pre-compute / save leak-free splits inside per-species split folder: splits/<species>/split[.csv|_q<N>.csv]
-    splits_by_species: dict[str, pd.DataFrame] = {}
+    # Pre-compute / save leak-free splits on disk (store paths only to keep peak RAM low across 96+ species)
+    split_paths_by_species: dict[str, Path] = {}
     for sp, ref_wavs in targets:
         n_refs = len(ref_wavs)
         split_fname = "split.csv" if n_refs == 1 else f"split_q{n_refs}.csv"
         sp_split_dir = splits_root / sp
         sp_split_dir.mkdir(parents=True, exist_ok=True)
+        split_path = sp_split_dir / split_fname
+
+        if args.skip_existing and split_path.exists():
+            split_paths_by_species[sp] = split_path
+            continue
 
         split_df = splitter.make_binary_split(
             target_species=sp,
@@ -196,8 +274,10 @@ def main():
             val_ratio=args.val_ratio,
             seed=args.seed,
         )
-        splitter.save_split_csv(split_df, sp_split_dir / split_fname)
-        splits_by_species[sp] = split_df
+        splitter.save_split_csv(split_df, split_path)
+        split_paths_by_species[sp] = split_path
+        del split_df
+    gc.collect()
 
     # Run each protocol into its own isolated test directory, and each species into <test_dir>/<species>/
     for proto_raw in args.protocols:
@@ -211,17 +291,27 @@ def main():
 
         sig_dir = out_base / exp_folder
         sig_dir.mkdir(parents=True, exist_ok=True)
-        run_logger = setup_logger(f"sigmoid.{exp_folder}", run_log_file=sig_dir / "run.log", debug=args.debug)
+        run_logger = setup_logger(f"sigmoid.{exp_folder}", run_log_file=sig_dir / "run.log", debug=debug_active)
 
-        for sp, ref_wavs in targets:
+        for sp_idx, (sp, ref_wavs) in enumerate(targets, start=1):
             n_refs = len(ref_wavs)
             q_tag = build_experiment_tag(n_refs, args.aggregate)
-            split_df = splits_by_species[sp]
 
             # Per-species directory inside the test directory
             sp_dir = sig_dir / sp
             sp_pred_dir = sp_dir / "predictions"
             sp_plots_dir = sp_dir / "plots"
+
+            if args.skip_existing and (sp_dir / "summary.csv").exists() and (sp_dir / "models_metadata.json").exists():
+                try:
+                    existing_meta = json.loads((sp_dir / "models_metadata.json").read_text(encoding="utf-8"))
+                    if len(existing_meta) == 2 and all(m.get("reference_files") == ref_wavs for m in existing_meta.values()):
+                        run_logger.info("Skipping already-completed [%s | %s] (%d/%d)", exp_folder, sp, sp_idx, len(targets))
+                        continue
+                except Exception:
+                    pass
+
+            split_df = splitter.load_split_csv(split_paths_by_species[sp])
             sp_pred_dir.mkdir(parents=True, exist_ok=True)
             sp_plots_dir.mkdir(parents=True, exist_ok=True)
 
@@ -371,7 +461,10 @@ def main():
             pd.DataFrame(sp_rows).to_csv(sp_dir / "summary.csv", index=False)
             with open(sp_dir / "models_metadata.json", "w", encoding="utf-8") as f:
                 json.dump(sp_meta, f, indent=2)
-            run_logger.info("Saved species outputs to %s", sp_dir)
+            run_logger.info("Saved species outputs to %s (%d/%d)", sp_dir, sp_idx, len(targets))
+            del split_df
+            if sp_idx % 15 == 0:
+                gc.collect()
 
         # Rebuild top-level experiment summary across all completed species subfolders
         master_df = rebuild_experiment_aggregates(sig_dir)

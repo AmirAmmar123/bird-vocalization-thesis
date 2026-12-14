@@ -117,8 +117,6 @@ class DriveDatasetExtractor:
         logger.info("All %d CSV files saved to %s", len(folders), self.target_dir)
 
 if __name__ == '__main__':
-    # Initialize the class using variables imported from consts.py
-    # Note: Ensure you define ROOT_FOLDER_ID in consts.py instead of just FOLDER_ID
     extractor = DriveDatasetExtractor(
         key_file=KEY_FILE, 
         scopes=SCOPES, 
