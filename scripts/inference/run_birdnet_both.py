@@ -429,7 +429,7 @@ def main():
 
     versions = ["v2", "v3"] if args.versions == "both" else [args.versions]
     test_txt = os.path.join(ROOT, "data", "test", args.experiment, args.test, f"{args.test}.txt")
-    csv_dir = os.path.join(ROOT, "data", "google_drive_shared")
+    csv_dir = os.path.join(ROOT, "data", "Birds Israel filtered training set")
     out_base = os.path.join(ROOT, "outputs", args.experiment, args.test)
     temp_root = os.path.join(ROOT, "data", "temp_audio_staging", args.test)
     os.makedirs(out_base, exist_ok=True)

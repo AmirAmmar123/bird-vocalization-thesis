@@ -333,7 +333,7 @@ def _download_one_wav(creds, item: dict, dest_root: Path) -> dict:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--emb-dir", default=str(REPO_ROOT / "data" / "birdnet-embeddings"))
-    ap.add_argument("--drive-csv-dir", default=str(REPO_ROOT / "data" / "google_drive_shared"))
+    ap.add_argument("--drive-csv-dir", default=str(REPO_ROOT / "data" / "Birds Israel filtered training set"))
     ap.add_argument("--zeroshot-root", default=str(REPO_ROOT / "outputs" / "birds_to_begin_with" / "test3"))
     ap.add_argument("--aliases-csv", default=str(REPO_ROOT / "data" / "species_aliases.csv"))
     ap.add_argument("--ref-dir", default=None,

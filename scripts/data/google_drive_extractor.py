@@ -15,10 +15,11 @@ logger = setup_logger("google_drive_extractor")
 KEY_FILE = '/home/amir/Thesis/birdnet-google-service/striking-coil-513015-a3-988b405b11b4.json'
 SCOPES = ['https://www.googleapis.com/auth/drive.readonly']
 FOLDER_ID = '1EAJ6ajMV5qVWMeIzrmMvLEyfhJLSyzxM'
+DEFAULT_TARGET_DIR = str(REPO_ROOT / 'data' / 'Birds Israel filtered training set')
 
 
 class DriveDatasetExtractor:
-    def __init__(self, key_file, scopes, root_folder_id, target_dir='/home/amir/Thesis/bird-vocalization-thesis/data/google_drive_shared'):
+    def __init__(self, key_file, scopes, root_folder_id, target_dir=DEFAULT_TARGET_DIR):
         """
         Initializes the extractor by authenticating with Google Drive and setting up paths.
         """
@@ -117,12 +118,18 @@ class DriveDatasetExtractor:
         logger.info("All %d CSV files saved to %s", len(folders), self.target_dir)
 
 if __name__ == '__main__':
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--folder-id', default=FOLDER_ID, help='Google Drive root folder ID')
+    ap.add_argument('--target-dir', default=DEFAULT_TARGET_DIR, help='Local output folder for CSV manifests')
+    ap.add_argument('--key-file', default=KEY_FILE)
+    args = ap.parse_args()
+
     extractor = DriveDatasetExtractor(
-        key_file=KEY_FILE, 
-        scopes=SCOPES, 
-        root_folder_id=FOLDER_ID
+        key_file=args.key_file,
+        scopes=SCOPES,
+        root_folder_id=args.folder_id,
+        target_dir=args.target_dir,
     )
-    
-    # # Run the methods
-    # extractor.export_folder_names()
+    extractor.export_folder_names()
     extractor.export_subfolder_csvs()

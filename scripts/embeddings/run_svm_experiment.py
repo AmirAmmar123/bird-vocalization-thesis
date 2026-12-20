@@ -45,7 +45,7 @@ from scripts.embeddings.run_sigmoid_experiment import (
     topk_precision,
 )
 from src.data import DatasetSplitter
-from src.models import EmbeddingLinearSVM
+from src.models import EmbeddingLinearSVM, LinearSVMBank
 from src.models.linear_svm import VALID_FEATURE_NORMS
 from src.models.sigmoid_calibrator import best_f1_sweep, compute_pr_curve_and_ap, compute_roc_auc
 from src.utils.logger import is_debug_mode, resolve_output_dir, setup_logger
@@ -89,6 +89,54 @@ def rebuild_svm_aggregates(svm_dir: Path) -> pd.DataFrame:
         master_df.to_csv(svm_dir / "svm_summary.csv", index=False)
     with open(svm_dir / "models_metadata.json", "w", encoding="utf-8") as f:
         json.dump(merged_meta, f, indent=2)
+
+    # Also pack unified vectorized multi-species weight banks (svm_weights_v2.npz / svm_weights_v3.npz) when weights exist
+    for version in ("v2", "v3"):
+        sp_names: list[str] = []
+        W_list: list[np.ndarray] = []
+        b_list: list[float] = []
+        b0_list: list[float] = []
+        b1_list: list[float] = []
+        c_list: list[float] = []
+        prior_list: list[float] = []
+        norm_seen: str | None = None
+
+        for sp_dir in sorted(p for p in svm_dir.iterdir() if p.is_dir()):
+            w_dir = sp_dir / "weights"
+            if not w_dir.is_dir():
+                continue
+            matches = sorted(w_dir.glob(f"*__{version}.npz"))
+            if not matches:
+                continue
+            clf = EmbeddingLinearSVM.load(matches[0])
+            if clf.feature_norm not in ("l2", "none"):
+                continue
+            if norm_seen is None:
+                norm_seen = clf.feature_norm
+            elif norm_seen != clf.feature_norm:
+                continue
+            sp_names.append(sp_dir.name)
+            W_list.append(clf.coef_.astype(np.float32))
+            b_list.append(clf.intercept_)
+            b0_list.append(clf.platt_beta_0_)
+            b1_list.append(clf.platt_beta_1_)
+            c_list.append(clf.C_)
+            prior_list.append(clf.train_prior_)
+
+        if W_list and norm_seen in ("l2", "none"):
+            bank = LinearSVMBank(
+                species=sp_names,
+                version=version,
+                feature_norm=norm_seen,  # type: ignore[arg-type]
+                W=np.vstack(W_list),
+                b=np.asarray(b_list, dtype=np.float64),
+                platt_beta_0=np.asarray(b0_list, dtype=np.float64),
+                platt_beta_1=np.asarray(b1_list, dtype=np.float64),
+                selected_C=np.asarray(c_list, dtype=np.float64),
+                train_prior=np.asarray(prior_list, dtype=np.float64),
+            )
+            bank.save(svm_dir / f"svm_weights_{version}.npz")
+
     return master_df
 
 
@@ -248,9 +296,16 @@ def main() -> None:
             split_csv_path = split_paths_by_species[sp]
             sp_dir = svm_dir / sp
             sp_pred_dir = sp_dir / "predictions"
+            sp_weights_dir = sp_dir / "weights"
             sp_plots_dir = sp_dir / "plots"
 
-            if args.skip_existing and (sp_dir / "summary.csv").exists() and (sp_dir / "models_metadata.json").exists():
+            if (
+                args.skip_existing
+                and (sp_dir / "summary.csv").exists()
+                and (sp_dir / "models_metadata.json").exists()
+                and sp_weights_dir.is_dir()
+                and len(list(sp_weights_dir.glob("*.npz"))) >= 2
+            ):
                 try:
                     existing_meta = json.loads((sp_dir / "models_metadata.json").read_text(encoding="utf-8"))
                     if len(existing_meta) == 2 and all(
@@ -264,6 +319,7 @@ def main() -> None:
 
             split_df = splitter.load_split_csv(split_csv_path)
             sp_pred_dir.mkdir(parents=True, exist_ok=True)
+            sp_weights_dir.mkdir(parents=True, exist_ok=True)
             sp_plots_dir.mkdir(parents=True, exist_ok=True)
 
             run_logger.info(
@@ -412,14 +468,20 @@ def main() -> None:
                 key = f"{sp}__svm_{norm_mode}__{version}"
                 rel_pred_test = f"{sp}/predictions/{key}_test.csv"
                 rel_pred_train = f"{sp}/predictions/{key}_train.csv"
+                rel_weights = f"{sp}/weights/{key}.npz"
                 test_out.to_csv(sp_pred_dir / f"{key}_test.csv", index=False)
                 train_out.to_csv(sp_pred_dir / f"{key}_train.csv", index=False)
+                clf.save(
+                    sp_weights_dir / f"{key}.npz",
+                    metadata={"species": sp, "version": version, "experiment": exp_folder, "split_csv": split_csv_path.name},
+                )
 
                 sp_meta[key] = {
                     "experiment": exp_folder,
                     "species": sp,
                     "species_dir": sp,
                     "split_csv_name": split_csv_path.name,
+                    "weights_relpath": rel_weights,
                     "test_csv_relpath": rel_pred_test,
                     "train_csv_relpath": rel_pred_train,
                     "n_reference_files_heldout": n_refs,

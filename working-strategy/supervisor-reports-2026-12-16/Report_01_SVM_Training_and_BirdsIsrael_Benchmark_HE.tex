@@ -1,0 +1,213 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1.9cm]{geometry}
+\usepackage[table]{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{tcolorbox}
+\usepackage{enumitem}
+\usepackage{polyglossia}
+\setdefaultlanguage{hebrew}
+\setotherlanguage{english}
+\newfontfamily\hebrewfont[Script=Hebrew,Ligatures=TeX]{Arimo}
+\newfontfamily\hebrewfontsf[Script=Hebrew,Ligatures=TeX]{Arimo}
+\newfontfamily\englishfont[Ligatures=TeX]{Arimo}
+\newfontfamily\hebrewfonttt[Script=Hebrew]{Cousine}
+\newfontfamily\englishfonttt{Cousine}
+
+% Strict BiDi isolation macros (RL for Hebrew, explicit LR islands for English & inline math)
+\newcommand{\LRM}{\char"200E}
+\newcommand{\en}[1]{\mbox{\textenglish{#1\LRM}}}
+\newcommand{\enl}[1]{\textenglish{#1\LRM}}
+\newcommand{\m}[1]{\mbox{$#1$}}
+
+\definecolor{HaifaBlue}{HTML}{1E4E79}
+\definecolor{HaifaLine}{HTML}{4A7EBB}
+\definecolor{TableHead}{HTML}{DCE6F1}
+\definecolor{RowGreen}{HTML}{ECFDF5}
+\definecolor{RowGray}{HTML}{F8FAFC}
+\definecolor{CalloutBg}{HTML}{FFF8E7}
+\definecolor{CalloutBorder}{HTML}{D99B26}
+\definecolor{InfoBg}{HTML}{EFF6FF}
+\definecolor{InfoBorder}{HTML}{2563EB}
+\definecolor{MutedGray}{HTML}{595959}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5.2pt}
+\sloppy
+\setlist[itemize]{leftmargin=*, itemsep=3pt, topsep=3pt}
+\setlist[enumerate]{leftmargin=*, itemsep=3.2pt, topsep=3pt}
+
+\newcommand{\sectiontitle}[1]{%
+  \vspace{7pt}
+  {\large\bfseries\color{HaifaBlue} #1}\par
+  \vspace{2pt}
+  {\color{HaifaLine}\hrule height 0.9pt}
+  \vspace{4pt}
+}
+
+\newcommand{\subsectiontitle}[1]{%
+  \vspace{4.5pt}
+  {\normalsize\bfseries\color{HaifaBlue} #1}\par
+  \vspace{1pt}
+}
+
+\begin{document}
+
+\begin{flushright}
+{\small\color{MutedGray} אוניברסיטת חיפה \,|\, החוג למדעי המחשב \,|\, דוח התקדמות מחקר תזה (\en{M.Sc.}) — חלק א'}\\[3pt]
+{\LARGE\bfseries\color{HaifaBlue} אימון מסווגי \en{Linear SVM} וכיול הסתברויות \en{Platt} על ייצוגי \en{BirdNET}: מתודולוגיה, גיאומטריה ותוצאות על 96 מינים}
+\end{flushright}
+
+\vspace{2pt}
+\renewcommand{\arraystretch}{1.30}
+\begin{tabularx}{\textwidth}{|p{3.6cm}|X|}
+\hline
+\cellcolor{TableHead}\textbf{תאריך:} & 16 בדצמבר 2026 \\
+\hline
+\cellcolor{TableHead}\textbf{מוגש אל:} & פרופ' יזהר לבנר \\
+\hline
+\cellcolor{TableHead}\textbf{מאת:} & עמיר עמאר \\
+\hline
+\cellcolor{TableHead}\textbf{מאגר הניסוי:} & \en{Birds Israel filtered training set} (\en{50,251} מקטעים, \en{96} מיני יעד, השוואת \en{BirdNET v2.4} מול \en{v3.0}) \\
+\hline
+\end{tabularx}
+
+\sectiontitle{1. הרקע והשאלה המחקרית: למה עברנו מחיפוש מרחק ל־\en{Linear SVM}?}
+בשלב הראשון של המחקר בדקנו גישה פשוטה ואינטואיטיבית (בהשראת \enl{Allen-Ankins et al., 2025}): לקחנו לכל מין \en{3–5} קריאות ייחוס נקיות (\en{Reference Calls}), מדדנו את המרחק האוקלידי או את דמיון הקוסינוס בינן לבין כל מקטע שמע במאגר, וכיילנו עקומת סיגמואיד שמתרגמת את הדמיון להסתברות.
+
+כשבחנו איפה הגישה הזו מתקשה, ראינו בעיה פיזיקלית ברורה: וקטור הייצוג (\en{Embedding}) שמוציא \en{BirdNET} — בגודל \en{1,024} ממדים בגרסה \en{v2.4} ובגודל \en{1,280} ממדים בגרסה \en{v3.0} — אינו מקודד רק את הציפור עצמה. חלק מהצירים שלו מקודדים את תנאי הסביבה וההקלטה: רוח, מים, מרחק מהמיקרופון וציוצים של מינים שכנים מאותו בית גידול. דמיון קוסינוס רגיל נותן \textbf{משקל זהה לכל \en{1,280} הצירים}, ולכן בונה סביב קריאת הייחוס "חרוט עיוור־רקע" שמכניס פנימה גם מינים שכנים ומייצר התראות שווא.
+
+כפי שסיכמנו בפגישה (בהתאם לעקרון תער אוקאם ול־\enl{Case Study 3, Fig.\ 6B--C} במאמר האוסטרלי), המטרה בשלב הנוכחי הייתה לבדוק האם \textbf{מסווג לינארי פשוט (\en{Linear SVM})} שלומד מישור הפרדה אחד מול רעשי הרקע ושאר המינים מצליח לסנן את צירי הרעש האלו — מבלי להסתבך ברשת עמוקה שעלולה לשנן הקלטות ספציפיות.
+
+\vspace{2pt}
+\begin{center}
+\resizebox{\textwidth}{!}{%
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{|r|c|c|c|c|c|c|}
+\hline
+\rowcolor{TableHead}
+\textbf{שיטת הסיווג} & \textbf{גרסת \en{BirdNET}} & \textbf{מימד (\m{D})} & \textbf{ממוצע \en{Test PR-AUC}} & \textbf{חציון \en{Test PR-AUC}} & \textbf{חציון \en{F1} בסף \en{p*=0.80}} & \textbf{מינים עם \en{F1=0}} \\
+\hline
+שלב א': \en{Multi-Query Euclidean Sigmoid} & \en{v2.4} & \en{1,024} & \en{0.5874} & \en{0.6233} & \en{0.4328} & \en{13 / 96} \\
+\hline
+שלב א': \en{Multi-Query Euclidean Sigmoid} & \en{v3.0} & \en{1,280} & \en{0.6400} & \en{0.6898} & \en{0.4400} & \en{16 / 96} \\
+\hline
+שלב א': \en{Multi-Query Cosine Sigmoid} & \en{v2.4} & \en{1,024} & \en{0.6823} & \en{0.7548} & \en{0.5820} & \en{4 / 96} \\
+\hline
+שלב א': \en{Multi-Query Cosine Sigmoid} & \en{v3.0} & \en{1,280} & \en{0.7830} & \en{0.8243} & \en{0.7312} & \en{2 / 96} \\
+\hline
+\rowcolor{RowGreen}
+\textbf{שלב ב': \en{Linear SVM (L2 + OOF Platt)}} & \textbf{\en{v2.4}} & \textbf{\en{1,024}} & \textbf{\en{0.9201}} & \textbf{\en{0.9494}} & \textbf{\en{0.8921}} & \textbf{\en{1 / 96}} \\
+\hline
+\rowcolor{RowGreen}
+\textbf{שלב ב': \en{Linear SVM (L2 + OOF Platt)}} & \textbf{\en{v3.0}} & \textbf{\en{1,280}} & \textbf{\en{0.9245}} & \textbf{\en{0.9576}} & \textbf{\en{0.8894}} & \textbf{\en{1 / 96}} \\
+\hline
+\end{tabular}%
+}
+\end{center}
+
+\begin{tcolorbox}[colback=InfoBg, colframe=InfoBorder, boxrule=0.8pt, arc=2pt, top=5pt, bottom=5pt]
+\textbf{\color{HaifaBlue} השורה התחתונה על \en{96} המינים:} כל המודלים נבחנו על \textbf{אותם מקטעי בדיקה (\en{30\% Test}) בדיוק}. מסווג ה־\en{Linear SVM} מנצח את דמיון הקוסינוס ב־\textbf{\en{95} מתוך \en{96} מינים בגרסה \en{v2.4}} (זינוק של \textbf{\en{+23.8\%}} בממוצע \en{PR-AUC}) וב־\textbf{\en{94} מתוך \en{96} מינים בגרסה \en{v3.0}} (זינוק של \textbf{\en{+14.2\%}}). ללא מין קצה יחיד שנותר עם הקלטת אימון בודדת, הממוצע על \en{95} המינים מגיע ל־\textbf{\en{0.930}} בגרסה \en{v2.4} ול־\textbf{\en{0.934}} בגרסה \en{v3.0}.
+\end{tcolorbox}
+
+\newpage
+\begin{center}
+\includegraphics[width=0.98\textwidth]{figures/svm_vs_sigmoid_96species_summary.png}
+\end{center}
+\subsectiontitle{מה רואים בגרף הסיכום של 96 המינים (למעלה)?}
+\begin{itemize}
+    \item \textbf{פאנל \en{A} (השוואה ראש־בראש לכל מין):} כל נקודה היא מין ציפור אחד. כמעט כל הנקודות יושבות גבוה מעל קו השוויון האלכסוני (\m{y = x}) — מינים שבשלב הקוסינוס השיגו \en{0.25–0.55} מזנקים עם ה־\en{SVM} לאזור \en{0.85–0.99}.
+    \item \textbf{פאנל \en{B} (התכווצות הפיזור בין המינים):} מעבר לעלייה החדה בממוצע ובחציון, תיבת הפיזור (\en{IQR}) מתכווצת מאוד — כלומר השיטה עובדת באופן עקבי כמעט על כל המינים במאגר ולא רק על מינים "קלים".
+    \item \textbf{פאנל \en{C} (תפקוד הסף ההסתברותי \en{p* = 0.80}):} במרחק אוקלידי \en{13–16} מינים קרסו ל־\en{F1 = 0} כי עקומת הסיגמואיד נעצרה בראשית הצירים (\m{d = 0}) לפני שהגיעה להסתברות \en{0.80}. ב־\en{Linear SVM} אין חסם כזה, וחציון ה־\en{F1} מזנק ל־\textbf{\en{0.892}}.
+    \item \textbf{פאנל \en{D} (\en{12} המינים שהרוויחו הכי הרבה):} מינים עם שירה מגוונת או סביבה רועשת כמו טוחן (\en{+0.68}), חרגולן זמירי (\en{+0.63}), פרפור עקוד (\en{+0.58}), נחליאלי לימוני (\en{+0.57}) ועלווית חורף (\en{+0.41}).
+\end{itemize}
+
+\newpage
+\sectiontitle{2. המתמטיקה והגיאומטריה: איך בדיוק בנינו ואימנו את ה־\en{Linear SVM}?}
+
+\begin{center}
+\includegraphics[width=0.86\textwidth]{figures/svm_geometry_and_prauc_concept.png}
+\end{center}
+
+\subsectiontitle{2.1 נרמול לספירת היחידה (\m{\ell_2}) ומישור־העל המפריד}
+כדי שעוצמת ההקלטה (\en{Gain / SNR}) לא תשפיע על המודל, אנו מנרמלים תחילה כל וקטור ייצוג \m{\mathbf{x} \in \mathbb{R}^{D}} לאורך יחידה (\m{\tilde{\mathbf{x}} = \mathbf{x} / \max(\|\mathbf{x}\|_2, 10^{-12})}). על ספירת היחידה הזו, המסווג מחפש מישור־על מפריד אחד עבור כל מין יעד (\en{One-vs-Rest}):
+\[
+f(\mathbf{x}) = \mathbf{w}^\top \tilde{\mathbf{x}} + b = \sum_{j=1}^{D} w_j \tilde{x}_j + b
+\]
+מבחינה גיאומטרית, הווקטור \m{\mathbf{w} \in \mathbb{R}^{D}} ניצב תמיד למישור ההחלטה \m{\mathcal{H}_0 = \{\tilde{\mathbf{x}} : \mathbf{w}^\top \tilde{\mathbf{x}} + b = 0\}}, והמישור כולו מוזז מראשית הצירים במרחק אוקלידי מסומן של \m{-b / \|\mathbf{w}\|_2} לאורך כיוון היחידה \m{\hat{\mathbf{u}} = \mathbf{w} / \|\mathbf{w}\|_2}. מבחינה אקוסטית, וקטור המשקולות \m{\mathbf{w}} פועל כמסנן חכם: הוא נותן משקל חיובי (\m{w_j > 0}) לצירים שמייחדים את ציפור המטרה, מאפס (\m{w_j \approx 0}) צירי רעש סביבתי שמופיעים בכל ההקלטות, ונותן משקל שלילי (\m{w_j < 0}) לצירים שמאפיינים מינים שכנים מבלבלים.
+
+\subsectiontitle{2.2 מקסום רוחב השוליים, פונקציית ה־\en{Squared-Hinge} ודלילות וקטורי התמך}
+המרחק האוקלידי המסומן של כל דוגמה \m{\tilde{\mathbf{x}}_i} ממישור ההחלטה הוא (\m{f(\mathbf{x}_i) / \|\mathbf{w}\|_2}). כאשר קובעים באופן קנוני את גבולות רצועת השוליים בערכים \m{\mathbf{w}^\top \tilde{\mathbf{x}} + b = \pm 1} (פאנל \en{A} למעלה), רוחב "הכביש הנקי" בין שתי המחלקות הוא:
+\[
+\mathrm{Margin\ Width} = \frac{(+1) - (-1)}{\|\mathbf{w}\|_2} = \frac{2}{\|\mathbf{w}\|_2}
+\]
+הגדלת רוחב השוליים שקולה למזעור \m{\frac{1}{2}\|\mathbf{w}\|_2^2}. מאחר שבנתוני טבע אמיתיים יש חדירות לתוך השוליים, אנו מסמנים תיוגים \m{\tilde{y}_i \in \{-1, +1\}} ומגדירים משתנה רפיון \m{\xi_i = \max(0, 1 - \tilde{y}_i f(\mathbf{x}_i))}. מכיוון שבסט האימון שלנו מספר המקטעים גדול בהרבה מממד הווקטור (\m{N \approx 35{,}000 \gg D = 1{,}280}), אנו פותרים את הבעיה \textbf{במישור הפרימאלי (\en{dual=False})} עם \m{D + 1 = 1{,}281} נעלמים בלבד, באמצעות הפסד הציר הריבועי (\en{L2-Regularized Squared-Hinge}):
+\[
+\min_{\mathbf{w}, b} \; J(\mathbf{w}, b) = \frac{1}{2}\|\mathbf{w}\|_2^2 + C \sum_{i=1}^{N} \max\bigl(0,\, 1 - \tilde{y}_i(\mathbf{w}^\top \tilde{\mathbf{x}}_i + b)\bigr)^2
+\]
+לפונקציה זו שלוש תכונות מכריעות:
+\begin{enumerate}
+    \item \textbf{חלקות וקמירות חזקה:} בניגוד ל־\en{Hinge} לינארי שאינו גזיר בנקודה \m{1}, הריבוע הופך את הפונקציה לגזירה ברציפות (\m{C^1}) וקמורה בחוזקה (\m{\nabla^2 J \succeq I_D}), ולכן קיים לה \textbf{מינימום גלובלי יחיד} שניתן למצוא במהירות באלגוריתמי ניוטון / \en{L-BFGS}.
+    \item \textbf{מדוע אי־האיזון הכבד (\en{1:140}) אינו מציף את המודל?} גזירת \m{J} לפי \m{\mathbf{w}} והשוואה לאפס (\m{\nabla_{\mathbf{w}} J = \mathbf{0}}) נותנת:
+    \[
+    \mathbf{w}^* = \sum_{i \in \mathcal{A}} \alpha_i \, \tilde{y}_i \, \tilde{\mathbf{x}}_i, \qquad \alpha_i = 2C\bigl(1 - \tilde{y}_i f(\mathbf{x}_i)\bigr) > 0, \qquad \mathcal{A} = \{i : \tilde{y}_i f(\mathbf{x}_i) < 1\}
+    \]
+    כל מקטע שלילי קל שנמצא מחוץ לשוליים (\m{f(\mathbf{x}_i) \le -1} — מעל \en{34,300} מקטעים בכל אימון!) מקבל משקל \m{\boldsymbol{\alpha_i = 0}} \textbf{מדויק}. המישור נקבע \textbf{אך ורק על־ידי כמה מאות וקטורי התמך הפעילים שבתוך השוליים}!
+\end{enumerate}
+
+\newpage
+\sectiontitle{3. מניעת דליפת הקלטות, כיול \en{Platt} מחוץ־לקפל ומדד ה־\en{PR-AUC}}
+
+\subsectiontitle{3.1 חלוקת נתונים ללא דליפת הקלטות מקור (\en{Zero Recording Leakage})}
+הקלטה ארוכה ב־\en{Xeno-Canto} נחתכת לעיתים ל־\en{10–30} מקטעים בני 3 שניות. אם נחלק מקטעים באקראי בין אימון לבדיקה (או בין קפלי ולידציה), המודל יזהה את רעש המיקרופון הייחודי של אותה הקלטה וינפח מלאכותית את הביצועים. לכן בנינו שתי שכבות הגנה קפדניות:
+\begin{enumerate}
+    \item \textbf{הפרדה חיצונית (\en{70\% Train / 30\% Test}):} כל המקטעים של אותה הקלטת מקור (\en{XC ID}) משויכים יחד או לאימון או לבדיקה, וגם כל ההקלטות שמהן נדגמו קריאות הייחוס מוחזקות בצד כך שסט הבדיקה זהה ב־\en{100\%} בין שלב הסיגמואיד לשלב ה־\en{SVM}.
+    \item \textbf{ולידציה צולבת פנימית לבחירת \m{C} ולכיול \en{Platt} (\en{Stratified Recording-Group 5-Fold CV}):} בתוך ה־\en{70\%} אימון בלבד, חילקנו את ההקלטות ל־\en{5} קפלים מאוזנים לפי \en{species::recording\_id}. לכל ערך ברשת \m{C \in \{0.01, 0.1, 1.0, 10.0\}} אנו אוספים לכל מקטע באימון ציון מרווח \textbf{מחוץ־לקפל} \m{f_{\mathrm{oof}}(\mathbf{x}_i)} ממודל שלא ראה אף פרוסה מההקלטה שלו, ובוחרים את הערך \m{C^*} שממקסם את ה־\en{PR-AUC} על ציוני \m{f_{\mathrm{oof}}}.
+\end{enumerate}
+
+\subsectiontitle{3.2 כיול הסתברויות \en{Platt} עם החלקה בייסיאנית ואופטימיזציית \en{BFGS}}
+הציון \m{f(\mathbf{x}) \in (-\infty, +\infty)} הוא מרחק מסומן ולא הסתברות. כדי לתרגם אותו לרמת ביטחון מכוילת \m{P(y=1 \mid \mathbf{x}) \in [0, 1]} ולגזור ספי עבודה אוטומטיים (\m{p^* \in \{0.50, 0.80, 0.95\}}), אנו מאמנים על ציוני \m{f_{\mathrm{oof}}} את הסיגמואיד של \en{Platt (1999)} עם מטרות מוחלקות שמונעות מ־\m{\beta_1} להתבדר לאינסוף כאשר המחלקות מופרדות היטב:
+\[
+t_+ = \frac{N_+ + 1}{N_+ + 2}, \quad t_- = \frac{1}{N_- + 2}, \qquad P(y=1 \mid \mathbf{x}) = \frac{1}{1 + \exp\bigl(-(\beta_0 + \beta_1 f(\mathbf{x}))\bigr)} \;\Longrightarrow\; f^* = \frac{\ln\bigl(\frac{p^*}{1 - p^*}\bigr) - \beta_0}{\beta_1}
+\]
+האופטימיזציה של \m{(\beta_0, \beta_1)} מתבצעת באלגוריתם \en{BFGS} ללא רגולריזציה (לאחר תקנון פנימי של ציוני המרווח לממוצע \en{0} וסטיית תקן \en{1} לייצוב מטריצת ההסיאן), ולבסוף מאמנים מישור־על סופי אחד \m{(\mathbf{w}_{\mathrm{final}}, b_{\mathrm{final}})} תחת \m{C^*} על כל \en{100\%} סט האימון.
+
+\subsectiontitle{3.3 מדוע אנו מודדים \en{PR-AUC} ולא מסתפקים ב־\en{ROC-AUC}?}
+בסט הבדיקה של מין טיפוסי (למשל בולבול צהוב־שת) יש \m{N_+ = 106} מקטעי יעד מול \m{N_- = 14{,}968} מקטעים שליליים. אם מסווג מזהה \en{90} בולבולים אך מייצר \en{300} התראות שווא, מדד ה־\en{ROC} רואה שיעור שגיאה זעיר \m{\mathrm{FPR} = 300 / 14{,}968 = 2.0\%} ומעניק ציון מטעה של \m{\mathrm{ROC\text{-}AUC} \approx 0.99} — בעוד שבפועל הדיוק הוא \m{\mathrm{Precision} = 90 / (90 + 300) = 23.1\%} בלבד (מעל שלושה רבעים מההתראות שגויות!).
+
+לכן המדד המרכזי שלנו הוא \textbf{\en{PR-AUC} (\en{Average Precision})}: אנו ממיינים את כל מקטעי הבדיקה מהציון הגבוה לנמוך, מאחדים ציוני תיקו כדי שהתוצאה לא תהיה תלויה בסדר השורות בקובץ, וסוכמים את שטח המדרגות הימניות (פאנל \en{B} בעמוד הקודם):
+\[
+\mathrm{PR\text{-}AUC} = \sum_{k=1}^{M} (R_k - R_{k-1}) \cdot P_k, \qquad R_k = \frac{\mathrm{TP}_k}{N_+}, \quad P_k = \frac{\mathrm{TP}_k}{\mathrm{TP}_k + \mathrm{FP}_k}
+\]
+
+\newpage
+\sectiontitle{4. הדגמה מלאה של גרפי ההערכה על מין בוחן: בולבול צהוב־שת (\en{White-spectacled Bulbul})}
+בבולבול צהוב־שת (\en{244} מקטעים מ־\en{15} הקלטות באימון, \en{106} חיוביים מול \en{14,968} שליליים בבדיקה), המעבר ל־\en{Linear SVM} מקפיץ את \en{Test PR-AUC} במודל \en{BirdNET v2.4} מ־\en{0.228} (אוקלידי) ומ־\en{0.566} (קוסינוס) אל \textbf{\en{0.942}}, ובמודל \en{BirdNET v3.0} אל \textbf{\en{0.949}}:
+
+\begin{center}
+\includegraphics[width=0.88\textwidth]{figures/bulbul_svm_l2_fig1.png}\\[3pt]
+{\small \textbf{גרף 1 — היסטוגרמת המרווחים וכיול \en{Platt}:} למעלה (בסקאלת \en{symlog}) רואים כיצד ה־\en{SVM} דוחף כ־\en{14,950} שליליים שמאלה (אפור) ואת מקטעי הבולבול ימינה (ירוק: \en{95/106} זוהו ב־\en{v3.0} בסף \en{p*=0.80} עם \en{14} התראות שווא בלבד). למטה: עקומת הסיגמואיד השחורה שנלמדה באימון (\en{OOF}) עוקבת היטב אחרי שכיחות האמת בסט הבדיקה (מעוינים כתומים).}
+\end{center}
+
+\begin{center}
+\includegraphics[width=0.92\textwidth]{figures/bulbul_svm_l2_fig2.png}\\[3pt]
+{\small \textbf{גרף 2 — שחזור \en{Fig.\ 6C} וסריקת ספים:} משמאל בולטת הקפיצה של \en{Linear SVM} (קווים רציפים) מעל \en{Cosine Sigmoid} (מקווקוים). מימין: הספים המכוילים מחוץ־לקפל (\en{p*=0.80} ו־\en{p*=0.95}) פוגעים ממש בפסגת פעמון ה־\en{F1} (\en{0.899} לעומת תקרת \en{Oracle} של \en{0.903}) ללא שום כוונון על סט הבדיקה.}
+\end{center}
+
+\newpage
+\begin{center}
+\includegraphics[width=0.88\textwidth]{figures/bulbul_svm_l2_fig3.png}\\[3pt]
+{\small \textbf{גרף 3 — שחזור \en{Fig.\ 6B} ומיפוי מינים שכנים מבלבלים:} למעלה מוצגת הפרדת רמות הביטחון מול \en{200} השליליים הקשים ביותר בכל המאגר. למטה רואים אילו מינים מתקרבים ביותר למישור ההפרדה של הבולבול (קנית אפריקאית, עפרוני מצויץ, עלווית חורף, פשוש וצופית בוהקת) — ציפורי שיר מאותו בית גידול ובתדרים דומים — וכיצד ה־\en{SVM} בולם מעל \en{90\%} מהם מתחת לסף.}
+\end{center}
+
+\sectiontitle{5. ארבע מסקנות מרכזיות משלב האימון (לקראת המעבר לאגמון החולה בדוח ב')}
+\begin{enumerate}
+    \item \textbf{חוק המעבר שגילינו מתוך מקרה הקצה היחיד (\en{Pygmy Cormorant}):} המין הבודד מתוך \en{96} שבו ה־\en{SVM} נכשל (\en{AP = 0.005} לעומת \en{0.959} בקוסינוס) נותר באימון — לאחר הוצאת קריאות הייחוס וסט הבדיקה — עם \textbf{הקלטת מקור אחת בלבד (\en{7} מקטעים)}. במרחב של \en{1,280} ממדים, אימון דיסקרימינטיבי על הקלטה בודדת לומד את רעש הרקע של אותה הקלטה (\en{Shortcut Learning}). \textbf{המסקנה המתודולוגית:} כשיש \en{1–2} הקלטות בלבד עדיף חיפוש דמיון קוסינוס רב־ייחוסי; החל מ־\en{3+} הקלטות (\en{95/96} מהמינים), ה־\en{Linear SVM} מנצח בנוק־אאוט.
+    \item \textbf{על הקלטות \en{Xeno-Canto} נקיות, ה־\en{SVM} סוגר את הפער בין \en{v2.4} ל־\en{v3.0}:} בעוד שבדמיון קוסינוס \en{v3.0} הוביל ב־\en{10\%} על \en{v2.4}, תחת \en{Linear SVM} שתי הגרסאות מגיעות לביצועים כמעט זהים (\en{0.9201} מול \en{0.9245}) — כי המישור הלינארי מסנן את צירי הרעש העודפים של \en{v2.4}. \textit{(בדוח ב' נראה מה קורה לשוויון הזה כשעוברים להקלטות השדה המאתגרות של אגמון החולה!)}
+    \item \textbf{התאמה אוטומטית של \m{C^*} למורכבות השירה:} בולידציה הצולבת ראינו שמינים בעלי שירה סטריאוטיפית נקייה (כמו גדרון) בוחרים \m{C = 0.01} (שוליים רחבים מאוד), בעוד שמינים מגוונים אקוסטית בוחרים \m{C \in \{1.0, 10.0\}}.
+    \item \textbf{שמירת בנק משקולות מוכן לפריסת שדה:} כל \en{192} המישורים המאומנים ופרמטרי הכיול נשמרו כמטריצות קומפקטיות (\en{svm\_weights\_v2.npz} ו־\en{svm\_weights\_v3.npz}, פחות מ־\en{1 MB} יחד), המאפשרות לדרג אלפי מקטעי שדה מול כל \en{96} המינים בכפל מטריצות אחד — כפי שביצענו על מאגר \textbf{אגמון החולה} המוצג ב\textbf{דוח ב'}.
+\end{enumerate}
+
+\end{document}

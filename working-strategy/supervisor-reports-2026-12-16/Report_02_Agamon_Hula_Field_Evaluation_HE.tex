@@ -1,0 +1,252 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1.9cm]{geometry}
+\usepackage[table]{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{needspace}
+\usepackage{graphicx}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{tcolorbox}
+\usepackage{enumitem}
+\usepackage{polyglossia}
+\setdefaultlanguage{hebrew}
+\setotherlanguage{english}
+\newfontfamily\hebrewfont[Script=Hebrew,Ligatures=TeX]{Arimo}
+\newfontfamily\hebrewfontsf[Script=Hebrew,Ligatures=TeX]{Arimo}
+\newfontfamily\englishfont[Ligatures=TeX]{Arimo}
+\newfontfamily\hebrewfonttt[Script=Hebrew]{Cousine}
+\newfontfamily\englishfonttt{Cousine}
+
+% Strict BiDi isolation macros (RL for Hebrew, explicit LR islands for English & inline math)
+\newcommand{\LRM}{\char"200E}
+\newcommand{\en}[1]{\mbox{\textenglish{#1\LRM}}}
+\newcommand{\enl}[1]{\textenglish{#1\LRM}}
+\newcommand{\m}[1]{\mbox{$#1$}}
+
+\definecolor{HaifaBlue}{HTML}{1E4E79}
+\definecolor{HaifaLine}{HTML}{4A7EBB}
+\definecolor{TableHead}{HTML}{DCE6F1}
+\definecolor{RowGreen}{HTML}{ECFDF5}
+\definecolor{RowGray}{HTML}{F8FAFC}
+\definecolor{CalloutBg}{HTML}{FFF8E7}
+\definecolor{CalloutBorder}{HTML}{D99B26}
+\definecolor{InfoBg}{HTML}{EFF6FF}
+\definecolor{InfoBorder}{HTML}{2563EB}
+\definecolor{MutedGray}{HTML}{595959}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5.2pt}
+\sloppy
+\setlist[itemize]{leftmargin=*, itemsep=3pt, topsep=3pt}
+\setlist[enumerate]{leftmargin=*, itemsep=3.2pt, topsep=3pt}
+
+\newcommand{\sectiontitle}[1]{%
+  \vspace{7pt}
+  {\large\bfseries\color{HaifaBlue} #1}\par
+  \vspace{2pt}
+  {\color{HaifaLine}\hrule height 0.9pt}
+  \vspace{4pt}
+}
+
+\newcommand{\subsectiontitle}[1]{%
+  \vspace{4.5pt}
+  {\normalsize\bfseries\color{HaifaBlue} #1}\par
+  \vspace{1pt}
+}
+
+\begin{document}
+
+\begin{flushright}
+{\small\color{MutedGray} אוניברסיטת חיפה \,|\, החוג למדעי המחשב \,|\, דוח התקדמות מחקר תזה (\en{M.Sc.}) — חלק ב'}\\[3pt]
+{\LARGE\bfseries\color{HaifaBlue} מבחן שדה חיצוני על הקלטות אגמון החולה (\en{Agamon Dataset}): הכללה מחוץ לדומיין, השוואת \en{v2.4} מול \en{v3.0} וניתוח הסחת הסף}
+\end{flushright}
+
+\vspace{2pt}
+\renewcommand{\arraystretch}{1.30}
+\begin{tabularx}{\textwidth}{|p{3.6cm}|X|}
+\hline
+\cellcolor{TableHead}\textbf{תאריך:} & 16 בדצמבר 2026 \\
+\hline
+\cellcolor{TableHead}\textbf{מוגש אל:} & פרופ' יזהר לבנר \\
+\hline
+\cellcolor{TableHead}\textbf{מאת:} & עמיר עמאר \\
+\hline
+\cellcolor{TableHead}\textbf{מאגר הבדיקה:} & \en{Agamon} (\en{82} תיקיות שדה, \en{1,046} קובצי \en{WAV} ממקליטי \en{Song Meter SM4}, \en{72} מיני ציפורים משותפים — \textbf{ללא אימון מחדש}) \\
+\hline
+\end{tabularx}
+
+\sectiontitle{1. מטרת הניסוי ומה עשינו במאגר השדה של אגמון החולה (\en{Agamon})}
+בדוח א' ראינו שעל מאגר \en{Birds Israel filtered training set} (המבוסס ברובו על הקלטות ממוקדות מ־\en{Xeno-Canto}), מסווג ה־\en{Linear SVM} הגיע לממוצע \en{PR-AUC} של מעל \en{0.92}. אולם השאלה האקולוגית האמיתית של התזה היא: \textbf{איך מודל שאומן אך ורק על \en{Birds Israel} מתפקד כשזורקים אותו "החוצה אל הטבע" — להקלטות פסיביות של מכשירי הקלטה אוטונומיים (\en{PAM}) שהוצבו בשטח באגמון החולה?}
+
+לצורך כך ארגנו את סביבת הנתונים והרצנו ניסוי בדיקה חיצוני טהור (\en{Zero-Retraining Out-of-Domain Test}):
+\begin{enumerate}
+    \item \textbf{ארגון הנתונים והמניפסטים:} שינינו את שם תיקיית האימון המקורית ל־\en{Birds Israel filtered training set}, ובנינו לצידה תיקייה מקבילה בשם \en{Agamon} מתוך תיקיית הדרייב המשותפת, הכוללת \en{82} תתי־תיקיות ו־\en{1,046} קובצי שמע שמקורם במקליטי \en{Wildlife Acoustics Song Meter SM4} (מזהי מכשיר \en{S4A13411} ו־\en{S4A13335}).
+    \item \textbf{פרט טכני חשוב שגילינו בחילוץ ה־\en{Embeddings}:} חלק מקטעי הקריאות באגמון נחתכו להברות קצרות מתחת לשנייה אחת (למשל \en{0.6–0.9} שניות). בגרסה \en{BirdNET v2.4} קיים סף ברירת מחדל (\en{SIG\_MINLEN = 1.0s}) שזרק תחילה כ־\en{46\%} מהקריאות הקצרות. הורדנו את הסף ל־\en{0.01} שנייה כך שגם \en{v2.4} (\en{1,507} מקטעים) וגם \en{v3.0} (\en{1,511} מקטעים) ריפדו באפסים ועיבדו \textbf{\en{100\%} מקובצי האודיו ללא דילוג על אף הקלטה}.
+    \item \textbf{פרוטוקול הבדיקה המחמיר:} מתוך \en{82} התיקיות באגמון, \textbf{\en{72} מיני ציפורים} תואמים למודלים שאימנו (כולל התאמת השמות המדעיים לבולבול \en{Pycnonotus xanthopygos} ולגדרון \en{Troglodytes troglodytes}). כל \en{10} התיקיות הנוספות באגמון — כולל \textbf{צפרדעים ודו־חיים (\en{40} מקטעים), רעש אנתרופוגני ומכונות (\en{62}), תנים ויונקים (\en{50}), רוח ומים (\en{16}), חרקים (\en{9}), דיבור אדם (\en{9})} ו־\en{4} מיני ציפורים שלא הופיעו באימון — הושארו במלואן בתור \textbf{מסיחי רקע שליליים (\en{Class 0})} מול כל מודל נבחן!
+\end{enumerate}
+
+\subsectiontitle{1.1 איך בדיוק הרצנו את דגימות אגמון על כל אחד מהמודלים}
+העיקרון המנחה: \textbf{שום דבר לא אומן מחדש על אגמון}. כל מודל ״הוקפא״ בדיוק במצב שבו יצא מהאימון על \en{Birds Israel} — המשקולות, נקודות הייחוס, פרמטרי הסיגמואיד והספים — ורק הוזן בנתונים חדשים. הצינור כולו בנוי מארבעה שלבים:
+
+\textbf{שלב 0 — וקטור ייצוג לכל מקטע.} כל קובץ \en{WAV} מאגמון עבר דרך \en{BirdNET}, שחותך אותו לחלונות של \en{3} שניות (קטע קצר יותר מרופד באפסים) ומוציא לכל חלון וקטור ייצוג \m{\mathbf{x}_i \in \mathbb{R}^{D}}, כאשר \m{D = 1024} ב־\en{v2.4} ו־\m{D = 1280} ב־\en{v3.0}. כך קיבלנו מטריצה אחת \m{X_{\mathrm{Ag}}} בגודל \m{1507 \times 1024} (\en{v2.4}) או \m{1511 \times 1280} (\en{v3.0}) — שורה לכל מקטע.
+
+\textbf{שלב 1 — הגדרת בעיה בינארית לכל מין.} לכל אחד מ־\en{72} המינים המשותפים \m{c} הגדרנו תגיות \m{y_i = 1} אם המקטע הגיע מתיקיית המין \m{c} באגמון, ו־\m{y_i = 0} לכל מקטע אחר מ־\en{81} התיקיות האחרות (כולל צפרדעים, תנים, רוח ורעש). אם קובץ חיובי הופיע בטעות גם בתיקייה אחרת (אותו \en{MD5}), הוצאנו את העותק מקבוצת השליליים כדי לא ״להעניש״ את המודל על תיוג כפול. לדוגמה, עבור קיכלי רונן ב־\en{v3.0}: \m{N_{+} = 20} מקטעים חיוביים מול \m{N_{-} = 1491} שליליים — יחס של בערך \en{1:75}.
+
+\textbf{שלב 2 — ציון גולמי לכל מקטע, לפי כל אחת משלוש השיטות.}
+\begin{itemize}
+    \item \textbf{\en{Euclidean Sigmoid}:} טענו את \textbf{אותן} \en{5} נקודות ייחוס \m{\mathbf{q}_1, \dots, \mathbf{q}_5} של המין שנבחרו מ־\en{Birds Israel} בשלב א' (שמות הקבצים שמורים במטא־דאטה של המודל), ולכל מקטע חישבנו את המרחק לנקודת הייחוס הקרובה ביותר: \m{s_i = \min_{m} \lVert \mathbf{x}_i - \mathbf{q}_m \rVert_2}. כאן ציון \textbf{נמוך} פירושו ״דומה יותר״.
+    \item \textbf{\en{Cosine Sigmoid}:} אותן נקודות ייחוס, אבל דמיון זוויתי: \m{s_i = \max_{m} \cos(\mathbf{x}_i, \mathbf{q}_m)}. כאן ציון \textbf{גבוה} פירושו ״דומה יותר״.
+    \item \textbf{\en{Linear SVM}:} טענו את קובץ המשקולות \en{.npz} של המין, שמכיל את \m{\mathbf{w}}, את \m{b} ואת זוג פרמטרי פלאט \m{(\beta_0, \beta_1)}. נרמלנו כל וקטור לאורך \en{1}, \m{\tilde{\mathbf{x}}_i = \mathbf{x}_i / \lVert \mathbf{x}_i \rVert_2}, וחישבנו את המרווח \m{f_i = \mathbf{w}^\top \tilde{\mathbf{x}}_i + b}. לכל \en{72} המינים יחד זו בעצם מכפלת מטריצות אחת \m{\tilde{X}_{\mathrm{Ag}} W^\top}.
+\end{itemize}
+
+\textbf{שלב 3 — מדדים.} על הציונים הגולמיים חישבנו מדדים שאינם תלויים בסף: \en{PR-AUC}, \en{ROC-AUC} ו־\en{Oracle F1} (ה־\en{F1} הטוב ביותר בדיעבד, כלומר תקרה תאורטית). בנוסף, חישבנו מדדים \textbf{בספים הקפואים} \m{p^{*} \in \{0.50, 0.80, 0.95\}}: הפכנו כל \m{p^{*}} לסף על הציון בעזרת הסיגמואיד של אותו מודל (סעיף \en{1.2}), וספרנו \en{TP}, \en{FP}, \en{FN}, \en{TN}. סך הכול \m{72 \times 3 \times 2 = 432} הערכות (מין × שיטה × גרסה), השמורות בקובץ \en{agamon\_all\_models\_results.csv}.
+
+\subsectiontitle{1.2 איך הצבנו עקומה סיגמואידית על ציוני ה־\en{SVM} (כיול פלאט)}
+\textbf{הבעיה.} המרווח \m{f(\mathbf{x})} של \en{SVM} הוא מספר בלי יחידות: הוא אומר בכמה ״צעדים״ המקטע רחוק מהמישור, אבל לא מהי ההסתברות שזו באמת הציפור. כדי לקבוע סף שמשמעותו ״אני בטוח ב־\en{80\%}״ צריך לתרגם מרווח להסתברות. פלאט (\en{Platt, 1999}) הציע לעשות זאת עם רגרסיה לוגיסטית חד־ממדית על המרווח:
+\[
+P(y = 1 \mid f) = \sigma(\beta_0 + \beta_1 f) = \frac{1}{1 + e^{-(\beta_0 + \beta_1 f)}}
+\]
+
+\textbf{למה לא פשוט להתאים את הסיגמואיד על ציוני האימון?} כי המישור הסופי ״ראה״ את נקודות האימון ודחף אותן בכוח הרחק מהגבול (נקודות התמך יושבות על \m{\lvert f \rvert = 1} ומעלה). מרווחי האימון לכן אופטימיים מדי, והסיגמואיד שהיה נלמד עליהם היה תלול ובטוח מדי בעצמו. הפתרון: \textbf{מרווחים מחוץ־לקפל (\en{OOF})}. חילקנו את סט האימון ל־\en{5} קפלים לפי הקלטה (\en{species::recording\_id}), כך שכל קליפ קיבל מרווח \m{f_i^{\mathrm{oof}}} ממודל שלא ראה אף פרוסה מההקלטה שלו. אלה מרווחים ״כנים״ — בדיוק כמו שהמודל יתנהג על הקלטה חדשה.
+
+\textbf{מטרות מוחלקות.} במקום מטרות קשות \en{0/1}, פלאט משתמש במטרות מעט ״מרוככות״:
+\[
+t_{+} = \frac{N_{+} + 1}{N_{+} + 2}, \qquad t_{-} = \frac{1}{N_{-} + 2}
+\]
+למשל, עם \m{N_{+} = 300} ו־\m{N_{-} = 34{,}000} נקבל \m{t_{+} \approx 0.9967} ו־\m{t_{-} \approx 2.9 \times 10^{-5}}. המשמעות: גם אם החיוביים והשליליים מופרדים לחלוטין, האופטימום של \m{\beta_1} סופי ולא בורח לאינסוף.
+
+\textbf{פונקציית המטרה ואופטימיזציה.} מסמנים \m{p_i = \sigma(\beta_0 + \beta_1 f_i^{\mathrm{oof}})} ומביאים למינימום את האנטרופיה הצולבת:
+\[
+\mathcal{L}(\beta_0, \beta_1) = -\sum_{i} \Big[ t_i \ln p_i + (1 - t_i) \ln (1 - p_i) \Big], \qquad
+\frac{\partial \mathcal{L}}{\partial \beta_0} = \sum_i (p_i - t_i), \quad
+\frac{\partial \mathcal{L}}{\partial \beta_1} = \sum_i (p_i - t_i)\, f_i^{\mathrm{oof}}
+\]
+הפונקציה קמורה, ולכן יש מינימום יחיד. פתרנו אותה ב־\en{BFGS} על מרווחים מתוקננים \m{z_i = (f_i - \mu)/\sigma_f} (לשיפור ההתניה המספרית), עם אתחול \m{\beta_0 = \mathrm{logit}\big(\tfrac{N_+ + 1}{N + 2}\big)} ו־\m{\beta_1 = 1}, ובסוף המרנו חזרה ליחידות המקוריות: \m{\beta_1 = b_1 / \sigma_f} ו־\m{\beta_0 = b_0 - b_1 \mu / \sigma_f}. רק אחרי זה אימנו את המישור הסופי על \en{100\%} מסט האימון, ו״הדבקנו״ לו את \m{(\beta_0, \beta_1)}. (זה קירוב מקובל, זהה למה שעושה \en{LIBSVM}.)
+
+\textbf{מהסתברות חזרה לסף על המרווח.} כיוון שהסיגמואיד מונוטוני (כש־\m{\beta_1 > 0}), את התנאי \m{P(y = 1 \mid f) \ge p^{*}} אפשר לפתור בצורה סגורה:
+\[
+\beta_0 + \beta_1 f^{*} = \ln\frac{p^{*}}{1 - p^{*}} \quad \Longrightarrow \quad f^{*} = \frac{\mathrm{logit}(p^{*}) - \beta_0}{\beta_1}
+\]
+ובניגוד למרחק אוקלידי (שאינו יכול לרדת מתחת ל־\en{0}) או לקוסינוס (שאינו יכול לעלות מעל \en{1}), המרווח חי על כל הישר, ולכן \textbf{כל} \m{p^{*}} ניתן להשגה.
+
+\textbf{נקודה חשובה:} מכיוון שהסיגמואיד מונוטוני, הוא \textbf{לא משנה את הסדר} בין המקטעים. לכן \en{PR-AUC} ו־\en{ROC-AUC} זהים לחלוטין לפני ואחרי כיול פלאט. הכיול משפיע רק על \textbf{איפה נחתוך} — כלומר על \en{Precision}, \en{Recall} ו־\en{F1} בסף נתון.
+
+\Needspace{8\baselineskip}
+\subsectiontitle{1.3 דוגמה מספרית מלאה: קיכלי רונן (\en{Song Thrush}), \en{BirdNET v3.0}}
+מהאימון על \en{Birds Israel} יצאו \m{\beta_0 = 0.2713} ו־\m{\beta_1 = 5.3398}. נציב בנוסחה:
+\begin{align*}
+p^{*} = 0.50 &: \quad f^{*} = \frac{\mathrm{logit}(0.50) - 0.2713}{5.3398} = \frac{0 - 0.2713}{5.3398} = -0.051 \\
+p^{*} = 0.80 &: \quad f^{*} = \frac{\mathrm{logit}(0.80) - 0.2713}{5.3398} = \frac{1.3863 - 0.2713}{5.3398} = 0.209 \\
+p^{*} = 0.95 &: \quad f^{*} = \frac{\mathrm{logit}(0.95) - 0.2713}{5.3398} = \frac{2.9444 - 0.2713}{5.3398} = 0.501
+\end{align*}
+שימו לב שנקודת ה־\en{50\%} נמצאת ב־\m{f = -0.051} ולא בדיוק ב־\m{0}: הסיגמואיד ״מזיז״ מעט את הגבול הטבעי של ה־\en{SVM}. כעת מפעילים את הספים הקפואים האלה על \en{1,511} מקטעי אגמון:
+
+\begin{center}
+\small
+\begin{tabular}{|c|c|c|c|c|c|c|c|}
+\hline
+\textbf{\en{p*}} & \textbf{סף \m{f^{*}}} & \textbf{\en{TP}} & \textbf{\en{FP}} & \textbf{\en{FN}} & \textbf{\en{Precision}} & \textbf{\en{Recall}} & \textbf{\en{F1}} \\ \hline
+\en{0.50} & \en{-0.051} & \en{16} & \en{2} & \en{4} & \en{0.889} & \en{0.80} & \en{0.842} \\ \hline
+\en{0.80} & \en{0.209} & \en{14} & \en{0} & \en{6} & \en{1.000} & \en{0.70} & \en{0.824} \\ \hline
+\en{0.95} & \en{0.501} & \en{10} & \en{0} & \en{10} & \en{1.000} & \en{0.50} & \en{0.667} \\ \hline
+\end{tabular}
+\end{center}
+ובמדדים ללא סף: \en{PR-AUC = 0.961}, \en{ROC-AUC = 0.999}. לשם השוואה, ה־\en{Cosine Sigmoid} של אותו מין (\m{\beta_0 = -13.777}, \m{\beta_1 = 20.952}) נותן בסף \en{p* = 0.80} את \m{s^{*} = (1.3863 + 13.777)/20.952 = 0.724} — ורק \en{2} מתוך \en{20} מקטעי הקיכלי באגמון עוברים אותו (\en{Recall = 0.10}).
+
+\begin{center}
+\includegraphics[width=0.90\textwidth]{figures/agamon_platt_worked_example_song_thrush.png}
+\end{center}
+\textbf{איך לקרוא את הגרף:} העקומה הכחולה היא הסיגמואיד הקפוא; ההיסטוגרמה הירוקה היא מקטעי הקיכלי באגמון והאפורה היא כל השאר. הקווים המקווקווים הם הספים \m{f^{*}} עבור \en{p* = 0.50, 0.80, 0.95}. בפאנל \en{A} רוב הירוק נמצא מימין לספים והאפור כמעט כולו משמאל — ה־\en{SVM} מפריד היטב גם בשדה. בפאנל \en{B} ציוני הקוסינוס של הקיכלי באגמון ״נדחסו״ שמאלה ביחס להקלטות האימון, ולכן הסף שנקבע על \en{Xeno-Canto} חותך כמעט את כולם.
+
+\newpage
+\sectiontitle{2. התוצאות על אגמון החולה: השוואת כל 6 הפרוטוקולים המאומנים מראש}
+\vspace{1pt}
+\begin{center}
+\resizebox{\textwidth}{!}{%
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{|r|c|c|c|c|c|c|}
+\hline
+\rowcolor{TableHead}
+\textbf{שיטה (אומנה על \en{Birds Israel} בלבד)} & \textbf{גרסה} & \textbf{\en{PR-AUC} באימון־פנים} & \textbf{ממוצע \en{PR-AUC} באגמון} & \textbf{חציון \en{PR-AUC} באגמון} & \textbf{ממוצע \en{ROC-AUC} באגמון} & \textbf{ממוצע \en{Oracle F1} באגמון} \\
+\hline
+שלב א': \en{Euclidean Sigmoid} & \en{v2.4} & \en{0.5769} & \en{0.2288} & \en{0.1152} & \en{0.7775} & \en{0.2816} \\
+\hline
+שלב א': \en{Euclidean Sigmoid} & \en{v3.0} & \en{0.6267} & \en{0.3011} & \en{0.2397} & \en{0.7285} & \en{0.3638} \\
+\hline
+שלב א': \en{Cosine Sigmoid} & \en{v2.4} & \en{0.6572} & \en{0.2523} & \en{0.1497} & \en{0.8067} & \en{0.2996} \\
+\hline
+שלב א': \en{Cosine Sigmoid} & \en{v3.0} & \en{0.7731} & \en{0.4709} & \en{0.4735} & \en{0.8645} & \en{0.5287} \\
+\hline
+\rowcolor{RowGreen}
+\textbf{שלב ב': \en{Linear SVM (L2 + Platt)}} & \textbf{\en{v2.4}} & \textbf{\en{0.9302}} & \textbf{\en{0.4054}} & \textbf{\en{0.4043}} & \textbf{\en{0.8893}} & \textbf{\en{0.4707}} \\
+\hline
+\rowcolor{RowGreen}
+\textbf{שלב ב': \en{Linear SVM (L2 + Platt)}} & \textbf{\en{v3.0}} & \textbf{\en{0.9342}} & \textbf{\en{0.5393}} & \textbf{\en{0.5224}} & \textbf{\en{0.9172}} & \textbf{\en{0.5885}} \\
+\hline
+\end{tabular}%
+}
+\end{center}
+
+\begin{tcolorbox}[colback=InfoBg, colframe=InfoBorder, boxrule=0.8pt, arc=2pt, top=5pt, bottom=5pt]
+\textbf{\color{HaifaBlue} שני ממצאי מפתח מהטבלה:}
+\textbf{(1)} גם על הקלטות שדה אמיתיות שלא נראו מעולם, \en{Linear SVM} מנצח את דמיון הקוסינוס ב־\textbf{\en{57/72} מינים ב־\en{v2.4}} וב־\textbf{\en{46/72} מינים ב־\en{v3.0}} (ומכפיל פי שניים ויותר את ביצועי הבסיס של \en{v2.4}, מ־\en{0.252} ל־\textbf{\en{0.539}} עם \en{ROC-AUC = 0.917}!).
+\textbf{(2)} בניגוד לשוויון המדומה ב־\en{Xeno-Canto} (\en{0.930} מול \en{0.934}), במעבר לשדה של אגמון החולה \textbf{\en{BirdNET v3.0} מנצח את \en{v2.4} ב־\en{60} מתוך \en{72} מינים} (\en{0.539} מול \en{0.405}) — עדות ברורה לעמידות העדיפה של \en{v3.0} למעבר ציוד וסביבה אקוסטית!
+\end{tcolorbox}
+
+\begin{center}
+\includegraphics[width=0.90\textwidth]{figures/agamon_field_test_summary.png}
+\end{center}
+\subsectiontitle{פירוש ארבעת הפאנלים בגרף 1 (למעלה):}
+\begin{itemize}
+    \item \textbf{פאנל \en{A}:} רובם המכריע של המינים יושבים מעל אלכסון השוויון — ה־\en{Linear SVM} משפר את ההפרדה בשדה לעומת דמיון קוסינוס גם ב־\en{v2.4} (כחול) וגם ב־\en{v3.0} (ירוק).
+    \item \textbf{פאנל \en{B}:} מציג את התקדמות הממוצע והחציון על פני כל 6 הצירופים. הקפיצה מ־\en{Cosine v2.4} (חציון \en{0.150}) אל \en{Linear SVM v3.0} (חציון \en{0.522}) מראה את הערך המשולב של ייצוג \en{v3.0} ושל סינון צירי הרעש ב־\en{SVM}.
+    \item \textbf{פאנל \en{C} (פער הדומיין \en{Xeno-Canto} מול אגמון):} ממחיש באופן כן ומדויק את אתגר ה־\en{Domain Shift}: מינים רבים שומרים על ביצועים מעולים של \en{0.75–1.00} גם בשדה, בעוד שמינים בעלי הקלטות רחוקות וחלשות חווים ירידה צפויה במעבר מהקלטות ממוקדות למקליט אוטונומי קבוע.
+    \item \textbf{פאנל \en{D}:} משווה את ה־\en{Recall} וה־\en{F1} בספים שכוילו מראש על \en{Xeno-Canto} (\en{p* = 0.50, 0.80, 0.95}) — ומוביל ישירות לניתוח הפיזיקלי והמתמטי בסעיף הבא.
+\end{itemize}
+
+\newpage
+\sectiontitle{3. צלילה לעומק: אילו מינים הצטיינו, איך נחסמו רעשי הביצה, ולמה הסף זז?}
+
+\begin{center}
+\includegraphics[width=0.98\textwidth]{figures/agamon_species_and_snr_shift_analysis.png}
+\end{center}
+
+\subsectiontitle{3.1 ביצועים מרשימים במיני מפתח של אגמון החולה (פאנל \en{A})}
+במינים בעלי נוכחות משמעותית במאגר אגמון, ה־\en{Linear SVM v3.0} משיג הפרדה גבוהה מאוד אפילו ללא דוגמת אימון אחת מאגמון:
+\textbf{קיכלי רונן} (\en{Song Thrush}, זינוק מ־\en{0.417} בקוסינוס ל־\textbf{\en{0.961}} ב־\en{SVM}), \textbf{נקר סורי} (\textbf{\en{0.941}}), \textbf{תור מצוי} (\en{59} מקטעים, מ־\en{0.714} ל־\textbf{\en{0.910}}), \textbf{בז מצוי} (\textbf{\en{0.880}}), \textbf{חוחית} (\textbf{\en{0.855}}), \textbf{ברכייה} (\textbf{\en{0.854}}), \textbf{אדום־החזה} (מ־\en{0.521} ל־\textbf{\en{0.839}}), \textbf{פרפור עקוד} (מ־\en{0.424} ל־\textbf{\en{0.831}}) ו\textbf{זרעית השדה} (מ־\en{0.323} ל־\textbf{\en{0.749}}), לצד ציון מושלם (\textbf{\en{1.000}}) בנחליאלי לימוני, קוקייה אירופית, ביצנית לבנת־בטן, סיס חומות, מגלן חום וצוצלת.
+
+\subsectiontitle{3.2 חסימה מוחלטת (\en{0.00\%} התראות שווא!) של צפרדעים, רוח, תנים ורעש אנתרופוגני (פאנל \en{C})}
+אחת הדאגות המרכזיות בניטור אקוסטי באגמון החולה היא מקהלות הצפרדעים בלילה, יללות התנים, רוח ורעש מכונות. כאשר הרצנו את כל \textbf{\en{186} מקטעי הרקע הלא־ציפוריים של אגמון} מול כל \textbf{\en{72} מודלי הציפורים} (\en{13,392} בדיקות סה״כ!) בסף \en{p* = 0.80}, קיבלנו \textbf{\en{0} התראות שווא בכל הקטגוריות (\en{0.00\%})}! יתרה מכך, ההסתברות המקסימלית החציונית שנתן המודל הבטוח ביותר מתוך כל 72 הציפורים לצפרדעים, חרקים ותנים הייתה מתחת ל־\textbf{\en{0.85\%}}, ולרוח ולרעש אנתרופוגני מתחת ל־\textbf{\en{1.6\%}} בלבד.
+
+\newpage
+\subsectiontitle{3.3 ההסבר המתמטי להסחת הסף במקליטי שדה רחוקים (\en{Far-Field SNR Shift}, פאנל \en{B})}
+מדוע מודל שמדרג מצוין את ציפורי אגמון (\en{ROC-AUC = 0.917} ו־\en{Oracle F1 = 0.589}) נותן בסף הקשיח \en{p* = 0.80} כיסוי (\en{Recall}) שמרני של \en{24.6\%} (עם דיוק גבוה מאוד של \en{83\%–92\%})? התשובה נמצאת ב\textbf{פאנל \en{B}} של גרף 2 ובמשוואה פשוטה של יחס אות־לרעש (\en{SNR}):
+
+בהקלטת \en{Xeno-Canto}, הצפר מכוון מיקרופון כיווני אל הציפור מקרוב ולכן הווקטור המנורמל הוא כמעט אות טהור \m{\tilde{\mathbf{x}}_{\mathrm{bird}}}. לעומת זאת, במקליט שדה פסיבי קבוע (\en{SM4}) כשהציפור שרה ממרחק של עשרות מטרים בתוך רעש רקע מנורמל \m{\tilde{\mathbf{n}}}, וקטור הייצוג בשדה מתנהג בקירוב כקומבינציה:
+\[
+\tilde{\mathbf{x}}_{\mathrm{field}} \approx \alpha \, \tilde{\mathbf{x}}_{\mathrm{bird}} + \sqrt{1 - \alpha^2} \, \tilde{\mathbf{n}}, \qquad \alpha \in (0, 1)
+\]
+מאחר שמישור ה־\en{SVM} למד לאפס את צירי רעש הרקע (\m{\mathbf{w}^\top \tilde{\mathbf{n}} \approx 0}), ציון המרווח של ציפור אמיתית בשדה הוא:
+\[
+f(\mathbf{x}_{\mathrm{field}}) = \mathbf{w}^\top \tilde{\mathbf{x}}_{\mathrm{field}} + b \;\approx\; \alpha \, (\mathbf{w}^\top \tilde{\mathbf{x}}_{\mathrm{bird}}) + b \;<\; \mathbf{w}^\top \tilde{\mathbf{x}}_{\mathrm{bird}} + b = f(\mathbf{x}_{\mathrm{XC}})
+\]
+בגלל ש־\m{\mathbf{w}^\top \tilde{\mathbf{x}}_{\mathrm{bird}} > 0} ו־\m{0 < \alpha < 1}, האיבר החיובי \textbf{מתכווץ לכיוון האפס} בעוד שהחותך השלילי \m{b < 0} נשאר קבוע! לכן, כפי שרואים בדיוק ב\textbf{פאנל \en{B}}:
+\begin{itemize}
+    \item ההתפלגות הירוקה של ציפורי האמת באגמון עדיין מופרדת היטב ימינה מההתפלגות האפורה של הרעשים — ולכן הדירוג (\en{PR-AUC} ו־\en{ROC-AUC}) נשאר חזק.
+    \item אולם מרכז ההתפלגות הירוקה זז שמאלה בכ־\en{0.4} יחידות מרווח ביחס לקו האדום של \en{Xeno-Canto} (\en{p* = 0.80}).
+    \item ברגע שמורידים את סף החיפוש לקו הכחול (\en{p* = 0.15}, מצב רגישות גבוהה לאיתור מינים בשדה), ה־\en{Recall} הממוצע מזנק ל־\textbf{\en{44.2\%}} וה־\en{F1} הממוצע ל־\textbf{\en{0.451}} (עם דיוק ממוצע של \textbf{\en{62.5\%}}) — וזאת עוד לפני כוונון כלשהו על נתוני אגמון!
+\end{itemize}
+
+בנוסף, בעת סריקה של הקלטות שדה רציפות ארוכות (שבהן מין נדיר מופיע בשכיחות א־פריורית \m{\pi_{\mathrm{field}}} נמוכה בהרבה משכיחות האימון \m{\pi_{\mathrm{train}}}), המימוש שבנינו תומך בעדכון בייסיאני אנליטי של חותך הסיגמואיד ללא אימון מחדש של \m{\mathbf{w}}:
+\[
+\beta_0^{\mathrm{field}} = \beta_0 + \ln\left(\frac{\pi_{\mathrm{field}}}{1 - \pi_{\mathrm{field}}}\right) - \ln\left(\frac{\pi_{\mathrm{train}}}{1 - \pi_{\mathrm{train}}}\right)
+\]
+
+\sectiontitle{4. הצעה לצעדים הבאים במחקר (לדיון עם פרופ' יזהר לבנר)}
+\begin{enumerate}
+    \item \textbf{כיול־סף דומיין מהיר באמצעות תיקיית ה־\en{validation} שבדרייב אגמון (\en{2} פרמטרים בלבד):} בתיקיית הדרייב של אגמון קיימת תיקיית משנה נפרדת בשם \en{validation}. נוכל להשאיר את וקטור המשקולות \m{\mathbf{w}} קפוא לגמרי, ולכייל רק את \m{(\beta_0, \beta_1)} על קליפי הולידציה של אגמון — כך שהסף \en{p* = 0.80} יתאים בדיוק ליחס האות־לרעש של מקליטי ה־\en{SM4} בשטח.
+    \item \textbf{בדיקת \en{Few-Shot Domain Adaptation}:} בדיקה בכמה מזנק ה־\en{PR-AUC} באגמון כאשר מוסיפים לאימון ה־\en{SVM} רק \en{2–3} הקלטות ייחוס מקומיות מתוך תיקיית ה־\en{validation} של אגמון לצד מאגר \en{Birds Israel}.
+    \item \textbf{מיקוד ב־\en{Recall} גבוה לאיתור מינים נדירים בהקלטות לילה ושדה רציפות:} שימוש בבנק המשקולות המאוחד שבנינו (\en{LinearSVMBank}, שמדרג אלפי מקטעים מול כל המינים בכפל מטריצות יחיד) כדי לסרוק שעות הקלטה רציפות מאגמון החולה ולהציף אוטומטית את הקטעים בעלי הציון הגבוה ביותר לבדיקה אקולוגית.
+\end{enumerate}
+
+\end{document}

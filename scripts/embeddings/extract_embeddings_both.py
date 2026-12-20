@@ -76,6 +76,9 @@ def parse_recording_id(filename):
     m = re.match(r"^(XC\d+)\b", str(filename).strip(), re.IGNORECASE)
     if m:
         return m.group(1).upper()
+    m_sm = re.search(r"([A-Z0-9]+_\d{8}_\d{6})", str(filename).strip(), re.IGNORECASE)
+    if m_sm:
+        return m_sm.group(1).upper()
     stem = os.path.splitext(os.path.basename(str(filename)))[0]
     return re.sub(r"_\d+$", "", stem)
 
@@ -422,6 +425,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--species-list", default=DEFAULT_SPECIES_LIST,
                     help="Text file with one species query/stem per line (default: test3.txt)")
+    ap.add_argument("--csv-dir", default=os.path.join(ROOT, "data", "Birds Israel filtered training set"),
+                    help="Directory containing per-folder Drive CSV manifests")
     ap.add_argument("--out-dir", default=DEFAULT_OUT_DIR,
                     help="Root output directory containing v2/ and v3/ (default: data/birdnet-embeddings)")
     ap.add_argument("--versions", choices=["both", "v2", "v3"], default="both")
@@ -441,7 +446,7 @@ def main():
     args = ap.parse_args()
 
     versions = ["v2", "v3"] if args.versions == "both" else [args.versions]
-    csv_dir = os.path.join(ROOT, "data", "google_drive_shared")
+    csv_dir = args.csv_dir
     temp_root = os.path.join(ROOT, "data", "temp_audio_staging", "embeddings")
     os.makedirs(args.out_dir, exist_ok=True)
 

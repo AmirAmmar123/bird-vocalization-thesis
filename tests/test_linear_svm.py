@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 import numpy as np
@@ -12,7 +13,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from src.metrics import Protocol
-from src.models import EmbeddingLinearSVM, SigmoidCalibrator
+from src.models import EmbeddingLinearSVM, LinearSVMBank, SigmoidCalibrator
 from src.models.sigmoid_calibrator import compute_pr_curve_and_ap
 
 
@@ -114,6 +115,47 @@ class TestEmbeddingLinearSVM(unittest.TestCase):
         self.assertGreater(ap_svm, ap_sigmoid + 0.15)
         self.assertGreater(svm.evaluate_threshold(X_te, y_te, 0.80).recall,
                            sig.evaluate_threshold(s_te, y_te, 0.80, domain_min=-1.0, domain_max=1.0).recall)
+
+    def test_save_load_prior_shift_and_vectorized_bank(self):
+        X_tr, y_tr, g_tr, _ = self._make_high_dim_bimodal_dataset(seed=77)
+        X_te, y_te, _, _ = self._make_high_dim_bimodal_dataset(seed=88)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            for norm_mode in ("l2", "standard"):
+                clf = EmbeddingLinearSVM(C=0.5, feature_norm=norm_mode, seed=42).fit(X_tr, y_tr, groups=g_tr)
+                ckpt = clf.save(tmp_dir / f"model_{norm_mode}.npz", metadata={"species": "bulbul"})
+                reloaded = EmbeddingLinearSVM.load(ckpt)
+
+                np.testing.assert_allclose(reloaded.decision_function(X_te), clf.decision_function(X_te), rtol=1e-5, atol=1e-5)
+                np.testing.assert_allclose(reloaded.predict_proba(X_te), clf.predict_proba(X_te), rtol=1e-5, atol=1e-5)
+
+                # Lower field prior (1:10,000 in PAM recordings) must strictly lower predicted probabilities
+                p_default = reloaded.predict_proba(X_te)
+                p_rare_field = reloaded.predict_proba(X_te, prior_override=1e-4)
+                self.assertTrue(np.all(p_rare_field < p_default))
+
+            # Vectorized multi-species LinearSVMBank batch inference must match per-species models
+            m1 = EmbeddingLinearSVM(C=0.1, feature_norm="l2", seed=1).fit(X_tr, y_tr, groups=g_tr)
+            m2 = EmbeddingLinearSVM(C=1.0, feature_norm="l2", seed=2).fit(X_tr, y_tr, groups=g_tr)
+            bank = LinearSVMBank(
+                species=["species_a", "species_b"],
+                version="v3",
+                feature_norm="l2",
+                W=np.vstack([m1.coef_.astype(np.float32), m2.coef_.astype(np.float32)]),
+                b=np.array([m1.intercept_, m2.intercept_]),
+                platt_beta_0=np.array([m1.platt_beta_0_, m2.platt_beta_0_]),
+                platt_beta_1=np.array([m1.platt_beta_1_, m2.platt_beta_1_]),
+                selected_C=np.array([m1.C_, m2.C_]),
+                train_prior=np.array([m1.train_prior_, m2.train_prior_]),
+            )
+            bank_path = bank.save(tmp_dir / "bank_v3.npz")
+            bank_loaded = LinearSVMBank.load(bank_path)
+
+            P_bank = bank_loaded.predict_proba(X_te)
+            self.assertEqual(P_bank.shape, (len(y_te), 2))
+            np.testing.assert_allclose(P_bank[:, 0], m1.predict_proba(X_te), rtol=1e-5, atol=1e-5)
+            np.testing.assert_allclose(P_bank[:, 1], m2.predict_proba(X_te), rtol=1e-5, atol=1e-5)
 
 
 if __name__ == "__main__":

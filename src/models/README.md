@@ -84,6 +84,25 @@ svm.fit(X_train, y_train, groups=train_recording_ids)
 probs_test = svm.predict_proba(X_test)
 res_80 = svm.evaluate_threshold(X_test, y_test, p_target=0.80)
 print(svm.C_, res_80.precision, res_80.recall, res_80.f1)
+
+# Save & reload portable .npz checkpoint (no pickle dependency across Python envs)
+svm.save("outputs/embeddings_baseline/svm_linear_l2_tuned/bulbul/weights/bulbul_v3.npz")
+loaded_svm = EmbeddingLinearSVM.load("outputs/embeddings_baseline/svm_linear_l2_tuned/bulbul/weights/bulbul_v3.npz")
+```
+
+### Batch Field Inference on Continuous PAM Recordings (`LinearSVMBank` — e.g. Agamon Hula)
+`LinearSVMBank` packs all 96 trained species hyperplanes into a single matrix `W` (`96 × 1024` for `v2` or `96 × 1280` for `v3`) so tens of thousands of 3-second field clips are scored across all 96 species simultaneously in **one BLAS matrix multiplication**, with optional Bayesian log-odds prior-shift adjustment (`prior_override`):
+
+```python
+from src.models import LinearSVMBank
+
+bank_v3 = LinearSVMBank.load("outputs/embeddings_baseline/svm_linear_l2_tuned/svm_weights_v3.npz")
+
+# Score (N_clips, 1280) field embeddings across all 96 species -> shape (N_clips, 96)
+probs = bank_v3.predict_proba(X_agamon_v3)
+
+# Optional Bayesian prior-shift for rare species in continuous PAM streams (e.g. 1:10,000 base rate)
+probs_rare_prior = bank_v3.predict_proba(X_agamon_v3, prior_override=1e-4)
 ```
 
 ---

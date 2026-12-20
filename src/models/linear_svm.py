@@ -19,7 +19,8 @@ Implements the supervised embedding classifier of Allen-Ankins et al. (2025, *Fr
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal, Sequence
+from typing import Any, Literal, Sequence
+import json
 import sys
 
 import numpy as np
@@ -250,6 +251,8 @@ class EmbeddingLinearSVM:
         self.margin_max_: float = float("nan")
         self.coef_norm_: float = float("nan")
         self.intercept_: float = float("nan")
+        self.train_prior_: float = float("nan")
+        self._coef: np.ndarray | None = None
         self._preprocessor: _FeaturePreprocessor | None = None
         self._svm: LinearSVC | None = None
 
@@ -325,10 +328,12 @@ class EmbeddingLinearSVM:
         self._svm.fit(X_full, y_arr)
 
         full_margins = self._svm.decision_function(X_full)
+        self._coef = self._svm.coef_.ravel().astype(np.float32).copy()
         self.margin_min_ = float(np.min(full_margins))
         self.margin_max_ = float(np.max(full_margins))
-        self.coef_norm_ = float(np.linalg.norm(self._svm.coef_))
+        self.coef_norm_ = float(np.linalg.norm(self._coef))
         self.intercept_ = float(self._svm.intercept_[0])
+        self.train_prior_ = float((y_arr == 1).sum() / max(len(y_arr), 1))
 
         logger.info(
             "Fitted EmbeddingLinearSVM | norm=%s | C=%.4g | cv=%s | OOF PR-AUC=%.4f | ||w||=%.3f | Platt(b0=%.3f, b1=%.3f)",
@@ -342,30 +347,137 @@ class EmbeddingLinearSVM:
         )
         return self
 
-    def _check_fitted(self) -> tuple[_FeaturePreprocessor, LinearSVC]:
-        if self._preprocessor is None or self._svm is None:
-            raise RuntimeError("EmbeddingLinearSVM must be fitted before calling inference methods.")
-        return self._preprocessor, self._svm
+    def _check_fitted(self) -> tuple[_FeaturePreprocessor, np.ndarray, float]:
+        if self._preprocessor is None or (self._coef is None and self._svm is None):
+            raise RuntimeError("EmbeddingLinearSVM must be fitted or loaded before calling inference methods.")
+        coef = self._coef if self._coef is not None else self._svm.coef_.ravel().astype(np.float32)  # type: ignore[union-attr]
+        return self._preprocessor, coef, float(self.intercept_)
 
     @property
     def coef_(self) -> np.ndarray:
-        _, svm = self._check_fitted()
-        return svm.coef_.ravel().copy()
+        _, coef, _ = self._check_fitted()
+        return coef.astype(np.float64).copy()
 
     def decision_function(self, X: np.ndarray) -> np.ndarray:
         """Compute signed SVM hyperplane margin `f(x) = w^T x + b` (`(-inf, +inf)`, higher = Class 1)."""
-        prep, svm = self._check_fitted()
+        prep, coef, intercept = self._check_fitted()
         X_t = prep.transform(X)
-        return np.asarray(svm.decision_function(X_t), dtype=np.float64).reshape(-1)
+        if self._svm is not None:
+            return np.asarray(self._svm.decision_function(X_t), dtype=np.float64).reshape(-1)
+        return (np.asarray(X_t, dtype=np.float32) @ coef.astype(np.float32)).astype(np.float64).reshape(-1) + intercept
 
-    def predict_proba_from_margins(self, margins: np.ndarray | float) -> np.ndarray:
+    def _effective_beta_0(self, prior_override: float | None = None) -> float:
+        """Return Platt intercept `beta_0`, optionally shifted for field deployment base rate `prior_override`."""
+        if prior_override is None:
+            return float(self.platt_beta_0_)
+        if not (0.0 < prior_override < 1.0):
+            raise ValueError(f"prior_override must be in (0, 1), got {prior_override}")
+        if np.isnan(self.train_prior_) or not (0.0 < self.train_prior_ < 1.0):
+            raise RuntimeError("train_prior_ is unavailable; cannot apply Bayesian prior-shift adjustment.")
+        delta_logit = np.log(prior_override / (1.0 - prior_override)) - np.log(
+            self.train_prior_ / (1.0 - self.train_prior_)
+        )
+        return float(self.platt_beta_0_ + delta_logit)
+
+    def predict_proba_from_margins(
+        self,
+        margins: np.ndarray | float,
+        *,
+        prior_override: float | None = None,
+    ) -> np.ndarray:
         """Map signed SVM margins `f(x)` to calibrated Platt probabilities `P(y = 1 | f(x))` in `[0, 1]`."""
         f = np.asarray(margins, dtype=np.float64)
-        return expit(self.platt_beta_0_ + self.platt_beta_1_ * f)
+        b0 = self._effective_beta_0(prior_override)
+        return expit(b0 + self.platt_beta_1_ * f)
 
-    def predict_proba(self, X: np.ndarray) -> np.ndarray:
+    def predict_proba(
+        self,
+        X: np.ndarray,
+        *,
+        prior_override: float | None = None,
+    ) -> np.ndarray:
         """Compute calibrated `Model confidence` `P(y = 1 | x)` in `[0, 1]` (Allen-Ankins et al., 2025, Fig. 6B)."""
-        return self.predict_proba_from_margins(self.decision_function(X))
+        return self.predict_proba_from_margins(self.decision_function(X), prior_override=prior_override)
+
+    def save(self, path: str | Path, *, metadata: dict[str, Any] | None = None) -> Path:
+        """Save portable `.npz` checkpoint containing hyperplane `w`, `b`, preprocessor, and Platt parameters."""
+        prep, coef, intercept = self._check_fitted()
+        out_path = Path(path)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        meta_payload = {
+            "feature_norm": self.feature_norm,
+            "class_weight": self.class_weight,
+            "C": self.C,
+            "c_grid": list(self.c_grid) if self.c_grid else None,
+            "calibration_folds": self.calibration_folds,
+            "max_iter": self.max_iter,
+            "seed": self.seed,
+            "C_": self.C_,
+            "cv_strategy_": self.cv_strategy_,
+            "oof_pr_auc_": self.oof_pr_auc_,
+            "c_grid_scores_": self.c_grid_scores_,
+            "platt_beta_0_": self.platt_beta_0_,
+            "platt_beta_1_": self.platt_beta_1_,
+            "platt_converged_": self.platt_converged_,
+            "margin_min_": self.margin_min_,
+            "margin_max_": self.margin_max_,
+            "coef_norm_": self.coef_norm_,
+            "intercept_": intercept,
+            "train_prior_": None if np.isnan(self.train_prior_) else self.train_prior_,
+        }
+        if metadata:
+            meta_payload["extra"] = metadata
+
+        arrays: dict[str, Any] = {
+            "coef": np.asarray(coef, dtype=np.float32),
+            "intercept": np.float64(intercept),
+            "meta_json": np.array(json.dumps(meta_payload), dtype=str),
+        }
+        if prep.mode == "standard" and prep.mean_ is not None and prep.scale_ is not None:
+            arrays["prep_mean"] = np.asarray(prep.mean_, dtype=np.float32)
+            arrays["prep_scale"] = np.asarray(prep.scale_, dtype=np.float32)
+
+        np.savez_compressed(out_path, **arrays)
+        return out_path
+
+    @classmethod
+    def load(cls, path: str | Path) -> EmbeddingLinearSVM:
+        """Load a saved `.npz` checkpoint for zero-retraining inference on new field recordings."""
+        with np.load(Path(path), allow_pickle=False) as z:
+            meta = json.loads(str(z["meta_json"].item()))
+            coef = np.asarray(z["coef"], dtype=np.float32).ravel().copy()
+            intercept = float(z["intercept"])
+            prep_mean = np.asarray(z["prep_mean"], dtype=np.float32).copy() if "prep_mean" in z else None
+            prep_scale = np.asarray(z["prep_scale"], dtype=np.float32).copy() if "prep_scale" in z else None
+
+        obj = cls(
+            C=float(meta.get("C", meta.get("C_", 1.0))),
+            c_grid=meta.get("c_grid"),
+            feature_norm=meta["feature_norm"],
+            class_weight=meta.get("class_weight"),
+            calibration_folds=int(meta.get("calibration_folds", 5)),
+            max_iter=int(meta.get("max_iter", 5000)),
+            seed=int(meta.get("seed", 42)),
+        )
+        prep = _FeaturePreprocessor(meta["feature_norm"])
+        prep.mean_ = prep_mean
+        prep.scale_ = prep_scale
+        obj._preprocessor = prep
+        obj._coef = coef
+        obj.C_ = float(meta["C_"])
+        obj.cv_strategy_ = str(meta.get("cv_strategy_", ""))
+        obj.oof_pr_auc_ = float(meta.get("oof_pr_auc_", float("nan")))
+        obj.c_grid_scores_ = dict(meta.get("c_grid_scores_", {}))
+        obj.platt_beta_0_ = float(meta["platt_beta_0_"])
+        obj.platt_beta_1_ = float(meta["platt_beta_1_"])
+        obj.platt_converged_ = bool(meta.get("platt_converged_", True))
+        obj.margin_min_ = float(meta.get("margin_min_", float("nan")))
+        obj.margin_max_ = float(meta.get("margin_max_", float("nan")))
+        obj.coef_norm_ = float(meta.get("coef_norm_", np.linalg.norm(coef)))
+        obj.intercept_ = intercept
+        tp = meta.get("train_prior_")
+        obj.train_prior_ = float("nan") if tp is None else float(tp)
+        return obj
 
     def margin_threshold_for(self, p_target: float) -> tuple[float, bool, str]:
         """Solve `platt_beta_0 + platt_beta_1 * f* = logit(p_target)` for the signed SVM margin cutoff `f*`.
@@ -436,3 +548,113 @@ class EmbeddingLinearSVM:
             recall=float(rec),
             f1=float(f1),
         )
+
+
+class LinearSVMBank:
+    """Vectorized multi-species Linear SVM weight bank for fast batch PAM field inference (e.g. Agamon Hula).
+
+    Packs `K` trained species hyperplanes (`W` of shape `(K, D)` and `b` of shape `(K,)`) together with
+    their Platt calibration parameters (`beta_0`, `beta_1`) and training priors so an entire field recording
+    batch `X` (`(N, D)`) is scored across all `K` species in a single BLAS matrix multiplication.
+    """
+
+    def __init__(
+        self,
+        *,
+        species: Sequence[str],
+        version: str,
+        feature_norm: FeatureNormMode,
+        W: np.ndarray,
+        b: np.ndarray,
+        platt_beta_0: np.ndarray,
+        platt_beta_1: np.ndarray,
+        selected_C: np.ndarray,
+        train_prior: np.ndarray | None = None,
+    ) -> None:
+        W_f32 = np.asarray(W, dtype=np.float32)
+        if W_f32.ndim != 2:
+            raise ValueError(f"Expected 2-D weight matrix W (K, D), got {W_f32.shape}")
+        k = W_f32.shape[0]
+        if len(species) != k:
+            raise ValueError(f"species count ({len(species)}) != W rows ({k})")
+        if feature_norm not in ("l2", "none"):
+            raise ValueError(f"LinearSVMBank supports feature_norm in ('l2', 'none'), got {feature_norm!r}")
+
+        self.species: tuple[str, ...] = tuple(str(s) for s in species)
+        self.version: str = str(version)
+        self.feature_norm: FeatureNormMode = feature_norm
+        self.W: np.ndarray = W_f32
+        self.b: np.ndarray = np.asarray(b, dtype=np.float64).reshape(k)
+        self.platt_beta_0: np.ndarray = np.asarray(platt_beta_0, dtype=np.float64).reshape(k)
+        self.platt_beta_1: np.ndarray = np.asarray(platt_beta_1, dtype=np.float64).reshape(k)
+        self.selected_C: np.ndarray = np.asarray(selected_C, dtype=np.float64).reshape(k)
+        self.train_prior: np.ndarray = (
+            np.full(k, np.nan, dtype=np.float64)
+            if train_prior is None
+            else np.asarray(train_prior, dtype=np.float64).reshape(k)
+        )
+        self._prep = _FeaturePreprocessor(feature_norm)
+
+    @property
+    def n_species(self) -> int:
+        return len(self.species)
+
+    @property
+    def embedding_dim(self) -> int:
+        return int(self.W.shape[1])
+
+    def decision_function(self, X: np.ndarray) -> np.ndarray:
+        """Return `(N, K)` signed hyperplane margins across all `K` species in one BLAS matmul."""
+        X_t = self._prep.transform(X)
+        return (X_t @ self.W.T).astype(np.float64) + self.b[None, :]
+
+    def predict_proba(
+        self,
+        X: np.ndarray,
+        *,
+        prior_override: float | np.ndarray | None = None,
+    ) -> np.ndarray:
+        """Return `(N, K)` calibrated Platt probabilities across all `K` species."""
+        margins = self.decision_function(X)
+        b0 = self.platt_beta_0.copy()
+        if prior_override is not None:
+            p_ov = np.asarray(prior_override, dtype=np.float64)
+            if np.any((p_ov <= 0.0) | (p_ov >= 1.0)):
+                raise ValueError("prior_override values must lie strictly in (0, 1).")
+            if np.any(np.isnan(self.train_prior)):
+                raise RuntimeError("train_prior contains NaN; cannot apply Bayesian prior shift.")
+            delta = np.log(p_ov / (1.0 - p_ov)) - np.log(self.train_prior / (1.0 - self.train_prior))
+            b0 = b0 + delta
+        return expit(b0[None, :] + self.platt_beta_1[None, :] * margins)
+
+    def save(self, path: str | Path) -> Path:
+        out_path = Path(path)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(
+            out_path,
+            species=np.asarray(self.species, dtype=str),
+            version=np.array(self.version, dtype=str),
+            feature_norm=np.array(self.feature_norm, dtype=str),
+            W=self.W,
+            b=self.b,
+            platt_beta_0=self.platt_beta_0,
+            platt_beta_1=self.platt_beta_1,
+            selected_C=self.selected_C,
+            train_prior=self.train_prior,
+        )
+        return out_path
+
+    @classmethod
+    def load(cls, path: str | Path) -> LinearSVMBank:
+        with np.load(Path(path), allow_pickle=False) as z:
+            return cls(
+                species=[str(s) for s in z["species"].tolist()],
+                version=str(z["version"].item()),
+                feature_norm=str(z["feature_norm"].item()),  # type: ignore[arg-type]
+                W=z["W"],
+                b=z["b"],
+                platt_beta_0=z["platt_beta_0"],
+                platt_beta_1=z["platt_beta_1"],
+                selected_C=z["selected_C"],
+                train_prior=z["train_prior"] if "train_prior" in z else None,
+            )
